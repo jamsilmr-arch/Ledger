@@ -614,7 +614,7 @@
   });
 
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('sw.js?v=10').catch(function () { /* 오프라인 캐시는 선택 기능 */ });
+    navigator.serviceWorker.register('sw.js?v=11').catch(function () { /* 오프라인 캐시는 선택 기능 */ });
   }
 
   render();

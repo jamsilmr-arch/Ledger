@@ -641,3 +641,43 @@ test('월별 추이에서 거래 없는 달은 설정 월급이 있어도 수입
   assert.equal(trend[0].income, 0);
   assert.equal(trend[5].income, 2000000);
 });
+
+test('편의점 한글 브랜드와 음식 키워드는 식비로 자동 분류된다', () => {
+  for (const m of ['씨유잠실무지개점', '지에스25논현점', '세븐일레븐역삼점', '미니스톱서초점',
+    '가츠엔소바', '논현동빨간떡볶이', '할매국밥', '스시로초밥', '마라탕집', '동네돈가스',
+    '족발야시장', '감자탕전문점', '수제비집', '닭갈비명가']) {
+    assert.equal(core.classifyMerchant(m), '식비', m);
+  }
+});
+
+test('노래연습장·피씨방 등 여가 키워드는 여가로 자동 분류된다', () => {
+  for (const m of ['슈퍼스타코인노래연습장논현점', '동네노래방', '피씨방천국', '만화카페놀숲',
+    '클라이밍짐', '스크린골프존', '방탈출카페', '보드게임카페', '헬스장']) {
+    assert.equal(core.classifyMerchant(m), '여가', m);
+  }
+});
+
+test('마스킹된 사람 이름 이체는 기타로 자동 분류된다', () => {
+  for (const m of ['토스 김*수', '토스박*연', '카카오페이 이*희', '네이버페이 최*민', '김*수', '토스 홍길동']) {
+    assert.equal(core.classifyMerchant(m), '기타', m);
+    assert.equal(core.isPersonTransfer(m), true, m);
+  }
+  // 결제 사업자 표기는 사람 이체가 아니며 기존 규칙을 따른다
+  assert.equal(core.isPersonTransfer('토스페이먼츠'), false);
+  assert.equal(core.classifyMerchant('토스페이먼츠'), '기타');
+  assert.equal(core.isPersonTransfer('토스페이'), false);
+  // 기존 분류 우선순위 유지
+  assert.equal(core.classifyMerchant('스타벅스 잠실점'), '카페');
+  assert.equal(core.classifyMerchant('쿠팡'), '쇼핑');
+  assert.equal(core.classifyMerchant('처음보는가게'), '미분류');
+});
+
+test('계좌이체 사람 이름은 여가가 아니라 기타로 분류된다', () => {
+  const tx = (merchant, source) => ({ merchant, source, industry: '', classifyText: '' });
+  assert.equal(core.classifyTransaction(tx('홍길동', 'bank')), '기타');
+  assert.equal(core.classifyTransaction(tx('김철수', 'bank')), '기타');
+  // 카드 가맹점의 짧은 이름은 기존처럼 미분류로 남는다
+  assert.equal(core.classifyTransaction(tx('홍길동', 'card')), '미분류');
+  // 규칙에 걸리는 계좌 거래는 기존 카테고리 유지
+  assert.equal(core.classifyTransaction(tx('교보문고', 'bank')), '여가');
+});
