@@ -606,6 +606,26 @@
       }
     });
 
+    // 2-2) 계좌가 여러 개일 때 본인 계좌 간 이동 상쇄:
+    //      월급 계좌 출금과 생활비 계좌 입금이 같은 금액·같은 상대방 이름으로
+    //      하루 안에 찍히고 한쪽이라도 이체 표기가 있으면 양쪽 모두 제외한다.
+    //      급여 입금(상대방이 회사)은 상대방 이름이 달라 짝지어지지 않는다.
+    items.forEach(function (income) {
+      if (income.source !== 'bank' || income.type !== 'income' || income.excluded) return;
+      if (/급여|월급|상여/.test(income.merchant + ' ' + income.classifyText)) return;
+      var pair = bankExpenses.filter(function (e) {
+        if (e.excluded || e.amount !== income.amount) return false;
+        if (dateDiffDays(e.date, income.date) > 1) return false;
+        if (!merchantSimilar(e.merchant, income.merchant)) return false;
+        var text = e.merchant + ' ' + e.classifyText + ' ' + income.merchant + ' ' + income.classifyText;
+        return /이체|송금|입금/.test(text);
+      })[0];
+      if (pair) {
+        income.excluded = '본인 이체';
+        pair.excluded = '본인 이체';
+      }
+    });
+
     // 3) 체크카드 중복: 카드 지출과 같은 결제가 계좌 출금에도 있으면 계좌 쪽 제외
     var cardExpenses = items.filter(function (i) { return i.source === 'card' && i.type === 'expense'; });
     var usedCardIds = {};

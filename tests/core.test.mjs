@@ -330,3 +330,15 @@ test('오픈뱅킹 이체 입금은 본인 이체로 제외하지 않는다', ()
   assert.equal(items[0].excluded, null);
   assert.equal(core.summarizeMonth(items, '2026-12').income, 2800000);
 });
+
+test('월급 계좌에서 생활비 계좌로 옮긴 돈은 양쪽 모두 본인 이체로 제외한다', () => {
+  const items = core.analyze(tx([
+    { source: 'bank', date: '2026-12-25', merchant: '회사명', classifyText: '급여', type: 'income', amount: 2800000 },
+    { source: 'bank', date: '2026-12-26', merchant: '홍길동', classifyText: '타행이체', type: 'expense', amount: 1000000 },
+    { source: 'bank', date: '2026-12-26', merchant: '홍길동', classifyText: '전자금융 입금', type: 'income', amount: 1000000 },
+    { source: 'bank', date: '2026-12-27', merchant: '월세', type: 'expense', amount: 550000 }
+  ]));
+  const summary = core.summarizeMonth(items, '2026-12');
+  assert.equal(summary.income, 2800000);
+  assert.equal(summary.expense, 550000);
+});

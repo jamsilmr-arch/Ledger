@@ -289,6 +289,7 @@
       '<section class="card"><h2>파일 받는 방법</h2><div class="sub guide">' +
       '계좌: 주거래 은행 PC 인터넷뱅킹 → 조회 → 거래내역조회 → 엑셀 저장<br>' +
       '카드: 카드사 홈페이지 → 이용내역 → 엑셀 저장<br>' +
+      '월급 계좌가 따로 있으면 그 파일도 같이 넣으세요. 계좌끼리 옮긴 돈은 자동으로 상쇄됩니다.<br>' +
       '모바일 앱은 PDF만 주는 경우가 많아 PC를 권장합니다.<br>' +
       'PDF 증명서가 아니라 엑셀/CSV 파일이어야 합니다.</div></section>' +
       '<button class="text-btn danger" id="reset-button">전체 초기화</button>';
