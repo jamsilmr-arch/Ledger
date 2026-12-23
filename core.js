@@ -215,18 +215,24 @@
   // 표시 가맹점 우선순위: 상대방 이름이 적요성 코드보다 먼저다.
   var MERCHANT_PRIORITY = [
     '보낸분/받는분', '보낸분받는분', '받는분', '보낸분', '상대계좌예금주명', '예금주명', '거래상대', '상대방',
+    '입금자명', '출금자명', '송금인', '수취인', '입금자', '출금자',
     '이용하신곳', '이용하신 곳', '사용하신곳',
     '기재내용',
     '가맹점명', '이용가맹점', '가맹점',
-    '거래내용', '상호', '사용처', '거래처', '내용',
+    '거래처명', '거래내용', '상호', '사용처', '거래처', '내용',
     '적요'
   ];
+
+  // 가맹점 폴백 후보 열: 우선순위대로 훑어 구체적인 텍스트를 찾는다.
+  var TEXT_COLUMN_KEYWORDS = MERCHANT_PRIORITY.concat([
+    '송금메모', '거래메모', '메모', '비고', '상세내용'
+  ]);
 
   var HEADER_KEYWORDS = {
     date: ['거래일자', '이용일자', '승인일자', '거래일시', '이용일시', '승인일시', '거래일', '이용일', '승인일', '날짜', '일자', 'date'],
     merchant: MERCHANT_PRIORITY,
     industry: ['가맹점업종', '업종명', '업종', '가맹점종류'],
-    memo: ['송금메모', '적요', '거래메모', '메모'],
+    memo: ['송금메모', '기재내용', '거래내용', '적요', '거래메모', '메모', '비고', '상세내용'],
     withdrawal: ['출금액', '출금', '지급액', '지급', '찾으신금액', '인출액'],
     deposit: ['입금액', '입금', '맡기신금액', '수입액'],
     amount: ['이용금액', '승인금액', '거래금액', '결제금액', '사용금액', '금액', '합계금액'],
@@ -310,6 +316,25 @@
     return cardScore > bankScore ? 'card' : 'bank';
   }
 
+  // 헤더에서 텍스트 후보 열 인덱스를 우선순위 순서로 반환한다.
+  function textColumnIndexes(headerCells) {
+    var normCells = headerCells.map(function (c) { return normalizeText(c); });
+    var indexes = [];
+    function collect(exactOnly) {
+      TEXT_COLUMN_KEYWORDS.forEach(function (kw) {
+        var normKw = normalizeText(kw);
+        for (var i = 0; i < normCells.length; i++) {
+          if (!normCells[i] || indexes.indexOf(i) !== -1) continue;
+          var match = exactOnly ? normCells[i] === normKw : normCells[i].indexOf(normKw) !== -1;
+          if (match) { indexes.push(i); break; }
+        }
+      });
+    }
+    collect(true);
+    collect(false);
+    return indexes;
+  }
+
   // ---------- 거래 생성 / 행 변환 ----------
 
   function makeTransaction(fields, occurrence) {
@@ -347,10 +372,14 @@
     options = options || {};
     var headerIndex = findHeaderRow(rows);
     if (headerIndex === -1) {
-      return { transactions: [], source: options.sourceHint || null, headerIndex: -1, mapping: {}, skipped: rows.length, error: '헤더 행을 찾지 못했습니다. 날짜·금액 열이 있는 파일인지 확인해주세요.' };
+      return { transactions: [], source: options.sourceHint || null, headerIndex: -1, mapping: {}, headers: [], skipped: rows.length, error: '헤더 행을 찾지 못했습니다. 날짜·금액 열이 있는 파일인지 확인해주세요.' };
     }
     var header = rows[headerIndex];
     var mapping = mapColumns(header);
+    var textColumns = textColumnIndexes(header);
+    var recognizedHeaders = header
+      .map(function (c) { return String(c == null ? '' : c).trim(); })
+      .filter(function (c) { return c !== ''; });
     var source = (options.sourceHint === 'bank' || options.sourceHint === 'card')
       ? options.sourceHint
       : detectSource(header, mapping);
@@ -360,11 +389,20 @@
     for (var i = headerIndex + 1; i < rows.length; i++) {
       var row = rows[i];
       var date = parseDate(row[mapping.date]);
-      var merchant = mapping.merchant != null ? String(row[mapping.merchant] || '').trim() : '';
       var industry = mapping.industry != null ? String(row[mapping.industry] || '').trim() : '';
       var memo = mapping.memo != null ? String(row[mapping.memo] || '').trim() : '';
-      // 상대방 열이 비어 있으면 적요/메모를 표시 이름으로 쓴다.
-      if (!merchant && memo) merchant = memo;
+      // 가맹점 폴백: 텍스트 후보 열을 우선순위대로 훑어
+      // 구체적인 이름이 있으면 그걸, 없으면 비어 있지 않은 첫 값을 쓴다.
+      // (상대방 열이 비어 '(내용 없음)'이 되거나 적요 코드만 남는 경우 방지)
+      var merchant = '';
+      var firstText = '';
+      for (var t = 0; t < textColumns.length; t++) {
+        var cellText = String(row[textColumns[t]] || '').trim();
+        if (!cellText) continue;
+        if (!firstText) firstText = cellText;
+        if (!isGenericMerchant(cellText)) { merchant = cellText; break; }
+      }
+      if (!merchant) merchant = firstText;
       if (!date) { skipped++; continue; }
       if (/^(합계|총계|소계|total)/i.test(merchant.replace(/\s/g, ''))) { skipped++; continue; }
 
@@ -372,7 +410,8 @@
       var approvalNo = mapping.approvalNo != null ? String(row[mapping.approvalNo] || '').trim() : '';
       var isCancelKind = CANCEL_PATTERN.test(kind) || /^(y|yes|취소)$/i.test(kind);
       var classifyParts = [];
-      [merchant, industry, memo, kind].forEach(function (part) {
+      var rowTexts = textColumns.map(function (idx) { return String(row[idx] || '').trim(); });
+      [merchant, industry, memo, kind].concat(rowTexts).forEach(function (part) {
         if (part && classifyParts.indexOf(part) === -1) classifyParts.push(part);
       });
       var classifyText = classifyParts.join(' ');
@@ -419,6 +458,7 @@
       source: source,
       headerIndex: headerIndex,
       mapping: mapping,
+      headers: recognizedHeaders,
       skipped: skipped,
       error: null
     };
@@ -426,12 +466,16 @@
 
   var GENERIC_MERCHANTS = [
     '체크카드', '전자금융', '자동이체', '타행이체', '당행이체', '이체', '출금', '입금',
-    '카드결제', '신용카드', '체크', 'cms', '지로', '대체', '현금', 'atm', 'cd기'
+    '카드결제', '신용카드', '체크', 'cms', '지로', '대체', '현금', 'atm', 'cd기',
+    '오픈뱅킹출금', '오픈뱅킹입금', '오픈뱅킹', '내용없음', '체크카드출금', '카드출금', '승인', '일시불'
   ].map(normalizeMerchant);
 
   function isGenericMerchant(merchant) {
     var norm = normalizeMerchant(merchant);
-    return !norm || GENERIC_MERCHANTS.indexOf(norm) !== -1 || /^[0-9]+$/.test(norm);
+    if (!norm) return true;
+    if (GENERIC_MERCHANTS.indexOf(norm) !== -1 || /^[0-9]+$/.test(norm)) return true;
+    // '오픈뱅킹출금', '전자금융이체' 같은 적요성 코드
+    return /^(오픈뱅킹|체크카드|전자금융|자동이체|타행이체|당행이체)/.test(norm);
   }
 
   function isSpecificMerchant(merchant) {
@@ -659,20 +703,60 @@
       }
     });
 
-    // 3) 체크카드 중복: 카드 지출과 같은 결제가 계좌 출금에도 있으면 계좌 쪽 제외
+    // 3) 체크카드 중복: 카드 지출과 같은 결제가 계좌 출금에도 있으면 계좌 쪽 제외.
+    //    3-1) 가맹점 이름이 비슷한 경우를 먼저 짝짓는다.
+    //    3-2) 계좌 쪽 가맹점이 비어 있거나 적요성 코드(체크카드·오픈뱅킹출금 등)이고
+    //         카드 쪽 가맹점이 구체적이면, 이름이 달라도 같은 날짜(±2일)·같은 금액을
+    //         건수만큼만 짝지어 계좌 쪽을 제외한다.
     var cardExpenses = items.filter(function (i) { return i.source === 'card' && i.type === 'expense'; });
     var usedCardIds = {};
-    items.forEach(function (bankItem) {
-      if (bankItem.source !== 'bank' || bankItem.type !== 'expense' || bankItem.excluded) return;
+    function pairBankCardDuplicate(bankItem, predicate) {
       var match = cardExpenses.filter(function (cardItem) {
         return !usedCardIds[cardItem.id]
           && cardItem.amount === bankItem.amount
           && dateDiffDays(cardItem.date, bankItem.date) <= 2
-          && merchantSimilar(cardItem.merchant, bankItem.merchant);
+          && predicate(cardItem);
       })[0];
       if (match) {
         usedCardIds[match.id] = true;
         bankItem.excluded = '계좌·카드 중복';
+        return true;
+      }
+      return false;
+    }
+    items.forEach(function (bankItem) {
+      if (bankItem.source !== 'bank' || bankItem.type !== 'expense' || bankItem.excluded) return;
+      pairBankCardDuplicate(bankItem, function (cardItem) {
+        return merchantSimilar(cardItem.merchant, bankItem.merchant);
+      });
+    });
+    items.forEach(function (bankItem) {
+      if (bankItem.source !== 'bank' || bankItem.type !== 'expense' || bankItem.excluded) return;
+      if (!isGenericMerchant(bankItem.merchant)) return;
+      pairBankCardDuplicate(bankItem, function (cardItem) {
+        return isSpecificMerchant(cardItem.merchant);
+      });
+    });
+
+    // 3-3) 같은 계좌 거래가 열 매칭이 다른 파일로 두 번 들어온 경우:
+    //      한쪽이 '(내용 없음)'이고 다른 쪽이 적요성 코드이며 날짜·금액이 같으면
+    //      내용 없는 쪽을 건수만큼만 제외한다.
+    var emptyBankExpenses = items.filter(function (i) {
+      return i.source === 'bank' && i.type === 'expense' && !i.excluded
+        && normalizeMerchant(i.merchant) === normalizeMerchant('(내용 없음)');
+    });
+    var usedPairIds = {};
+    emptyBankExpenses.forEach(function (emptyItem) {
+      var pair = items.filter(function (other) {
+        return other !== emptyItem && !usedPairIds[other.id]
+          && other.source === 'bank' && other.type === 'expense' && !other.excluded
+          && other.amount === emptyItem.amount && other.date === emptyItem.date
+          && isGenericMerchant(other.merchant)
+          && normalizeMerchant(other.merchant) !== normalizeMerchant('(내용 없음)');
+      })[0];
+      if (pair) {
+        usedPairIds[pair.id] = true;
+        emptyItem.excluded = '계좌·카드 중복';
       }
     });
 

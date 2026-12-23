@@ -333,7 +333,7 @@
     return counts;
   }
 
-  function applyImport(incoming, label) {
+  function applyImport(incoming, label, headerLines) {
     var before = state.transactions;
     var result = core.mergeTransactions(before, incoming);
     state.transactions = result.merged;
@@ -351,6 +351,8 @@
     var html = esc(label) + ': ' + result.addedCount + '건 추가, 중복 ' + result.duplicateCount + '건 제외' +
       (result.updatedCount ? ', 기존 거래 ' + result.updatedCount + '건 정보 교체' : '') + '.';
     if (lines.length) html += '<br>' + lines.map(esc).join('<br>');
+    // 인식한 열 이름만 보여줘 헤더가 맞게 잡혔는지 확인할 수 있게 한다. (거래 내용·금액은 표시 안 함)
+    (headerLines || []).forEach(function (line) { html += '<br>' + esc(line); });
 
     var incomingIds = {};
     incoming.forEach(function (tx) { incomingIds[tx.id] = true; });
@@ -403,6 +405,7 @@
       if (files.length === 0) return;
       var sourceHint = document.getElementById('source-select').value;
       var allIncoming = [];
+      var headerLines = [];
       var errors = [];
       var chain = Promise.resolve();
       files.forEach(function (file, index) {
@@ -410,7 +413,13 @@
           return readFileAsRows(file).then(function (rows) {
             var result = core.rowsToTransactions(rows, { sourceHint: sourceHint });
             if (result.error) errors.push((index + 1) + '번째 파일: ' + result.error);
-            else allIncoming = allIncoming.concat(result.transactions);
+            else {
+              allIncoming = allIncoming.concat(result.transactions);
+              if (result.headers && result.headers.length) {
+                headerLines.push((result.source === 'card' ? '카드' : '계좌') +
+                  ' 파일 인식한 열: ' + result.headers.join(', '));
+              }
+            }
           }).catch(function (err) {
             errors.push((index + 1) + '번째 파일: ' + err.message);
           });
@@ -418,7 +427,7 @@
       });
       chain.then(function () {
         if (allIncoming.length > 0) {
-          applyImport(allIncoming, files.length + '개 파일');
+          applyImport(allIncoming, files.length + '개 파일', headerLines);
           if (errors.length > 0) {
             importMessage.html += '<br>' + errors.map(esc).join('<br>');
             importMessage.ok = false;
@@ -460,7 +469,7 @@
   });
 
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('sw.js?v=3').catch(function () { /* 오프라인 캐시는 선택 기능 */ });
+    navigator.serviceWorker.register('sw.js?v=5').catch(function () { /* 오프라인 캐시는 선택 기능 */ });
   }
 
   render();

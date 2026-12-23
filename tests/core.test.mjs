@@ -412,3 +412,56 @@ test('본인 이름이 있어도 급여 표기 입금은 제외하지 않는다'
   ]), { selfName: '홍' });
   assert.equal(shortName[0].excluded, null);
 });
+
+test('가맹점 빈 셀 폴백: 다른 텍스트 열에서 구체적인 이름을 가져온다', () => {
+  const rows = [
+    ['거래일시', '적요', '보낸분/받는분', '송금메모', '출금액', '입금액', '잔액'],
+    ['2026-12-22', '체크카드', '', '스타벅스 잠실점', '12,500', '', '900,000'],
+    ['2026-12-22', '오픈뱅킹출금', '', '', '15,000', '', '885,000'],
+    ['2026-12-23', '', '', '', '9,000', '', '876,000']
+  ];
+  const result = core.rowsToTransactions(rows);
+  assert.equal(result.transactions[0].merchant, '스타벅스 잠실점');
+  assert.equal(result.transactions[1].merchant, '오픈뱅킹출금');
+  assert.equal(result.transactions[2].merchant, '(내용 없음)');
+  assert.deepEqual(result.headers, ['거래일시', '적요', '보낸분/받는분', '송금메모', '출금액', '입금액', '잔액']);
+});
+
+test('헤더 변형: 거래처명·입금자명 열을 가맹점으로 인식한다', () => {
+  const card = core.rowsToTransactions([
+    ['이용일자', '거래처명', '이용금액', '승인번호'],
+    ['2026-12-20', '다이소', '5,100', 'A9']
+  ]);
+  assert.equal(card.transactions[0].merchant, '다이소');
+  const bank = core.rowsToTransactions([
+    ['거래일시', '적요', '입금자명', '출금액', '입금액', '잔액'],
+    ['2026-12-20', '전자금융', '김철수', '', '50,000', '950,000']
+  ]);
+  assert.equal(bank.transactions[0].merchant, '김철수');
+  assert.equal(bank.transactions[0].type, 'income');
+});
+
+test('generic 가맹점 계좌·카드 중복 제외: 이름이 달라도 건수만큼만 짝짓는다', () => {
+  const items = core.analyze(tx([
+    { source: 'card', date: '2026-12-22', merchant: '스타벅스 잠실점', type: 'expense', amount: 12500 },
+    { source: 'bank', date: '2026-12-22', merchant: '체크카드', type: 'expense', amount: 12500 },
+    { source: 'bank', date: '2026-12-22', merchant: '(내용 없음)', type: 'expense', amount: 12500 },
+    { source: 'bank', date: '2026-12-23', merchant: '오픈뱅킹출금', type: 'expense', amount: 15000 },
+    { source: 'card', date: '2026-12-23', merchant: '다이소', type: 'expense', amount: 15000 }
+  ]));
+  const summary = core.summarizeMonth(items, '2026-12');
+  // 카드 2건만 지출로 남고, 짝 없는 계좌 1건은 그대로 남는다
+  assert.equal(summary.expense, 12500 + 12500 + 15000);
+  const excluded = items.filter((i) => i.excluded === '계좌·카드 중복');
+  assert.equal(excluded.length, 2);
+  assert.ok(excluded.every((i) => i.source === 'bank'));
+});
+
+test('같은 계좌 거래가 내용 없음+적요 코드 쌍으로 중복되면 내용 없는 쪽만 제외한다', () => {
+  const items = core.analyze(tx([
+    { source: 'bank', date: '2026-12-22', merchant: '(내용 없음)', type: 'expense', amount: 9000 },
+    { source: 'bank', date: '2026-12-22', merchant: '체크카드', type: 'expense', amount: 9000 },
+    { source: 'bank', date: '2026-12-22', merchant: '체크카드', type: 'expense', amount: 9000 }
+  ]));
+  assert.equal(core.summarizeMonth(items, '2026-12').expense, 18000);
+});
