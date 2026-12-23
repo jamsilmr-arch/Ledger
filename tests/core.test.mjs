@@ -378,3 +378,37 @@ test('본인 이체 제외 상대방: 같은 상대방 입금은 전부 수입�
   ]), { excludeIncomeFrom: {} });
   assert.equal(restored[0].excluded, null);
 });
+
+test('본인 이름 입금 자동 제외: 이름 뒤에 은행명이 붙어도 부분 일치로 잡는다', () => {
+  const items = core.analyze(tx([
+    { source: 'bank', date: '2026-11-01', merchant: '홍길동', classifyText: '전자금융 입금', type: 'income', amount: 1000000 },
+    { source: 'bank', date: '2026-12-01', merchant: '홍길동 KB국민은행', classifyText: '타행이체', type: 'income', amount: 800000 },
+    { source: 'bank', date: '2026-12-10', merchant: '김철수', type: 'income', amount: 50000 },
+    { source: 'bank', date: '2026-12-11', merchant: '홍길동', type: 'expense', amount: 20000 }
+  ]), { selfName: '홍길동' });
+  // 과거·미래 거래 모두 제외되고, 타인 입금과 본인 이름 지출은 건드리지 않는다
+  assert.equal(core.summarizeMonth(items, '2026-11').income, 0);
+  assert.equal(core.summarizeMonth(items, '2026-12').income, 50000);
+  assert.equal(core.summarizeMonth(items, '2026-12').expense, 20000);
+  const auto = items.filter((i) => i.excludedBySelfName);
+  assert.equal(auto.length, 2);
+  assert.ok(auto.every((i) => i.excluded === '본인 이체'));
+});
+
+test('본인 이름이 있어도 급여 표기 입금은 제외하지 않는다', () => {
+  const items = core.analyze(tx([
+    { source: 'bank', date: '2026-12-25', merchant: '홍길동', classifyText: '급여', type: 'income', amount: 2500000 },
+    { source: 'bank', date: '2026-12-26', merchant: '회사명 홍길동', classifyText: '월급', type: 'income', amount: 100000 }
+  ]), { selfName: '홍길동' });
+  assert.ok(items.every((i) => i.excluded === null));
+  assert.equal(core.summarizeMonth(items, '2026-12').income, 2600000);
+  // 이름 미입력·한 글자면 자동 제외를 적용하지 않는다
+  const noName = core.analyze(tx([
+    { source: 'bank', date: '2026-12-01', merchant: '홍길동', type: 'income', amount: 1000000 }
+  ]), { selfName: '' });
+  assert.equal(noName[0].excluded, null);
+  const shortName = core.analyze(tx([
+    { source: 'bank', date: '2026-12-01', merchant: '홍길동', type: 'income', amount: 1000000 }
+  ]), { selfName: '홍' });
+  assert.equal(shortName[0].excluded, null);
+});

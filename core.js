@@ -557,6 +557,10 @@
       ? options.excludeIncomeFrom
       : Object.keys(options.excludeIncomeFrom || {});
     excludeList.forEach(function (name) { excludeIncomeFrom[normalizeMerchant(name)] = true; });
+    // 본인 이름: 상대방 이름에 포함된 입금은 본인 이체로 자동 제외한다.
+    // 한 글자 이름은 부분 일치가 너무 넓어 제외 규칙으로 쓰지 않는다.
+    var selfName = normalizeMerchant(options.selfName || '');
+    if (selfName.length < 2) selfName = '';
 
     var items = (transactions || []).map(function (tx) {
       return {
@@ -575,6 +579,7 @@
         category: tx.type === 'income' ? '수입' : classifyTransaction(tx, userRules),
         excluded: null,
         excludedByUser: false,
+        excludedBySelfName: false,
         remaining: tx.type === 'expense' ? tx.amount : 0,
         cancelledAmount: 0,
         allocations: [],
@@ -582,10 +587,22 @@
       };
     });
 
-    // 0) 사용자가 지정한 본인 이체 입금 제외 (월급 계좌에서 옮겨온 돈 등).
-    //    같은 상대방의 입금은 전부 수입에서 빼고, 지출은 건드리지 않는다.
+    // 0) 본인 이체 입금 제외 (월급 계좌에서 옮겨온 돈 등).
+    //    - 본인 이름이 상대방 이름에 포함되면 자동 제외한다.
+    //      이름 뒤에 은행명 등이 붙어도 부분 일치로 잡는다.
+    //    - 급여 표기가 있는 입금은 본인 이름이 있어도 제외하지 않는다.
+    //    - 사용자가 거래 탭에서 지정한 상대방도 제외한다 (예외 처리용).
+    //    지출은 건드리지 않는다.
     items.forEach(function (item) {
-      if (item.type === 'income' && excludeIncomeFrom[normalizeMerchant(item.merchant)]) {
+      if (item.type !== 'income') return;
+      var merchantNorm = normalizeMerchant(item.merchant);
+      var salaryLike = /급여|월급|상여|봉급|salary/i.test(
+        item.merchant + ' ' + item.classifyText + ' ' + item.kind);
+      if (selfName && !salaryLike && merchantNorm.indexOf(selfName) !== -1) {
+        item.excluded = '본인 이체';
+        item.excludedBySelfName = true;
+      }
+      if (excludeIncomeFrom[merchantNorm]) {
         item.excluded = '본인 이체';
         item.excludedByUser = true;
       }

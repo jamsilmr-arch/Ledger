@@ -20,11 +20,12 @@
           rules: parsed.rules || {},
           budget: parsed.budget || 0,
           salary: parsed.salary || 0,
+          selfName: parsed.selfName || '',
           excludeIncomeFrom: parsed.excludeIncomeFrom || {}
         };
       }
     } catch (e) { /* 손상된 저장값은 무시 */ }
-    return { transactions: [], rules: {}, budget: 0, salary: 0, excludeIncomeFrom: {} };
+    return { transactions: [], rules: {}, budget: 0, salary: 0, selfName: '', excludeIncomeFrom: {} };
   }
 
   function save() {
@@ -42,7 +43,7 @@
   }
 
   function analyzed() {
-    return core.analyze(state.transactions, { rules: state.rules, excludeIncomeFrom: state.excludeIncomeFrom });
+    return core.analyze(state.transactions, { rules: state.rules, selfName: state.selfName, excludeIncomeFrom: state.excludeIncomeFrom });
   }
 
   function ensureMonth(items) {
@@ -158,6 +159,8 @@
       '<details class="card budget-card"><summary>월급·예산 설정</summary>' +
       '<label class="field-label" for="salary-input">월급 (한 번 입력하면 매달 수입에 자동 반영)</label>' +
       '<input type="number" id="salary-input" inputmode="numeric" placeholder="예: 2500000" value="' + (state.salary || '') + '">' +
+      '<label class="field-label" for="self-name-input">본인 이름 (본인 이름으로 들어온 입금은 수입에서 자동으로 빠집니다)</label>' +
+      '<input type="text" id="self-name-input" autocomplete="name" placeholder="예: 홍길동" value="' + esc(state.selfName || '') + '">' +
       '<label class="field-label" for="budget-input">월 총예산</label>' +
       '<input type="number" id="budget-input" inputmode="numeric" placeholder="예: 1500000" value="' + (state.budget || '') + '">' +
       '<button class="btn secondary" id="settings-save">저장</button></details>';
@@ -172,6 +175,7 @@
         var salary = parseInt(document.getElementById('salary-input').value, 10);
         state.budget = isNaN(budget) || budget < 0 ? 0 : budget;
         state.salary = isNaN(salary) || salary < 0 ? 0 : salary;
+        state.selfName = document.getElementById('self-name-input').value.trim();
         save();
         render();
       });
@@ -428,7 +432,7 @@
 
     document.getElementById('reset-button').addEventListener('click', function () {
       if (!confirm('모든 거래와 규칙을 삭제할까요?')) return;
-      state = { transactions: [], rules: {}, budget: 0, salary: 0, excludeIncomeFrom: {} };
+      state = { transactions: [], rules: {}, budget: 0, salary: 0, selfName: '', excludeIncomeFrom: {} };
       save();
       currentMonth = null;
       importMessage = { ok: true, html: '초기화했습니다.' };
