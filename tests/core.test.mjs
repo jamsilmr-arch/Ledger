@@ -1,0 +1,197 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const core = require('../core.js');
+
+function tx(fields) {
+  return core.assignOccurrences(fields);
+}
+
+test('승인-취소-재승인 반복 시 최종 승인 1건만 지출로 남는다', () => {
+  const items = core.analyze(tx([
+    { source: 'card', date: '2026-12-06', merchant: '무신사', type: 'expense', amount: 30000, approvalNo: 'A1' },
+    { source: 'card', date: '2026-12-06', merchant: '무신사', type: 'cancel', amount: 30000, approvalNo: 'A1' },
+    { source: 'card', date: '2026-12-07', merchant: '무신사', type: 'expense', amount: 30000, approvalNo: 'A2' },
+    { source: 'card', date: '2026-12-08', merchant: '무신사', type: 'cancel', amount: 30000, approvalNo: 'A2' },
+    { source: 'card', date: '2026-12-09', merchant: '무신사', type: 'expense', amount: 30000, approvalNo: 'A3' }
+  ]));
+  const summary = core.summarizeMonth(items, '2026-12');
+  assert.equal(summary.expense, 30000);
+  assert.equal(summary.expenseCount, 1);
+});
+
+test('승인번호가 없어도 가맹점+금액 FIFO로 상쇄한다', () => {
+  const items = core.analyze(tx([
+    { source: 'card', date: '2026-12-01', merchant: '쿠팡', type: 'expense', amount: 10000 },
+    { source: 'card', date: '2026-12-02', merchant: '쿠팡', type: 'expense', amount: 10000 },
+    { source: 'card', date: '2026-12-03', merchant: '쿠팡', type: 'cancel', amount: 10000 }
+  ]));
+  const expenses = items.filter((i) => i.type === 'expense');
+  assert.equal(expenses[0].remaining, 0);
+  assert.equal(expenses[1].remaining, 10000);
+  assert.equal(core.summarizeMonth(items, '2026-12').expense, 10000);
+});
+
+test('부분 취소는 남은 금액만 지출로 계산한다', () => {
+  const items = core.analyze(tx([
+    { source: 'card', date: '2026-12-12', merchant: '올리브영', type: 'expense', amount: 50000, approvalNo: 'B1' },
+    { source: 'card', date: '2026-12-13', merchant: '올리브영', type: 'cancel', amount: 12000, approvalNo: 'B1' }
+  ]));
+  assert.equal(core.summarizeMonth(items, '2026-12').expense, 38000);
+});
+
+test('12월 승인 1월 취소는 12월 지출에서 소급 차감된다', () => {
+  const items = core.analyze(tx([
+    { source: 'card', date: '2026-12-28', merchant: '다이소', type: 'expense', amount: 15000, approvalNo: 'C1' },
+    { source: 'card', date: '2027-01-03', merchant: '다이소', type: 'cancel', amount: 15000, approvalNo: 'C1' }
+  ]));
+  assert.equal(core.summarizeMonth(items, '2026-12').expense, 0);
+  assert.equal(core.summarizeMonth(items, '2027-01').expense, 0);
+  const cancel = items.find((i) => i.type === 'cancel');
+  assert.equal(cancel.allocations[0].month, '2026-12');
+  assert.equal(cancel.unmatched, 0);
+});
+
+test('미매칭 취소는 별도로 표시된다', () => {
+  const items = core.analyze(tx([
+    { source: 'card', date: '2027-01-05', merchant: '알수없는가게', type: 'cancel', amount: 9900 }
+  ]));
+  assert.equal(items[0].unmatched, 9900);
+});
+
+test('같은 파일 재가져오기 시 중복 0건 추가', () => {
+  const rows = [
+    ['거래일자', '적요', '출금액', '입금액', '잔액'],
+    ['2026-12-01', '월세', '550,000', '', '1,000,000'],
+    ['2026-12-25', '급여', '', '2,800,000', '3,800,000'],
+    ['2026-12-15', 'GS25', '7,800', '', '3,792,200'],
+    ['2026-12-15', 'GS25', '7,800', '', '3,784,400']
+  ];
+  const first = core.rowsToTransactions(rows);
+  assert.equal(first.transactions.length, 4);
+  const merged1 = core.mergeTransactions([], first.transactions);
+  assert.equal(merged1.addedCount, 4);
+
+  const second = core.rowsToTransactions(rows);
+  const merged2 = core.mergeTransactions(merged1.merged, second.transactions);
+  assert.equal(merged2.addedCount, 0);
+  assert.equal(merged2.duplicateCount, 4);
+});
+
+test('계좌의 카드대금 출금은 지출에서 제외된다', () => {
+  const items = core.analyze(tx([
+    { source: 'bank', date: '2026-12-14', merchant: 'KB국민카드 결제대금', type: 'expense', amount: 412300 },
+    { source: 'bank', date: '2026-12-05', merchant: '월세', type: 'expense', amount: 550000 }
+  ]));
+  assert.equal(core.summarizeMonth(items, '2026-12').expense, 550000);
+  assert.equal(items[0].excluded, '카드대금');
+});
+
+test('체크카드처럼 계좌+카드 양쪽에 있는 결제는 1건만 계산한다', () => {
+  const items = core.analyze(tx([
+    { source: 'card', date: '2026-12-15', merchant: 'GS25 잠실본동점', type: 'expense', amount: 7800 },
+    { source: 'bank', date: '2026-12-15', merchant: 'GS25 잠실본동점', type: 'expense', amount: 7800 }
+  ]));
+  assert.equal(core.summarizeMonth(items, '2026-12').expense, 7800);
+  assert.equal(items[1].excluded, '계좌·카드 중복');
+});
+
+test('본인 이체 키워드는 제외하되 일반 이체 지출은 남긴다', () => {
+  const items = core.analyze(tx([
+    { source: 'bank', date: '2026-12-03', merchant: '내계좌이체', type: 'expense', amount: 200000 },
+    { source: 'bank', date: '2026-12-04', merchant: '홍길동 이체', type: 'expense', amount: 50000 }
+  ]));
+  assert.equal(core.summarizeMonth(items, '2026-12').expense, 50000);
+});
+
+test('CSV 파싱: 따옴표 안 쉼표와 이스케이프 따옴표를 처리한다', () => {
+  const csv = '거래일자,적요,출금액,입금액\n2026-12-01,"식당, 본점","12,000",\n2026-12-02,"카페 ""별""","6,100",\n';
+  const rows = core.parseCSV(csv);
+  assert.equal(rows[1][1], '식당, 본점');
+  assert.equal(rows[2][1], '카페 "별"');
+  const result = core.rowsToTransactions(rows);
+  assert.equal(result.transactions.length, 2);
+  assert.equal(result.transactions[0].amount, 12000);
+});
+
+test('헤더 탐지: 상단 안내 행을 건너뛰고 헤더를 찾는다', () => {
+  const rows = [
+    ['KB국민은행 거래내역 조회 결과'],
+    ['조회기간: 2026-12-01 ~ 2026-12-31', '', '', ''],
+    ['거래일자', '적요', '출금액', '입금액', '잔액'],
+    ['2026.12.05', '월세', '550,000', '', '900,000'],
+    ['2026.12.25', '급여', '', '2,800,000', '3,700,000'],
+    ['합계', '', '550,000', '2,800,000', '']
+  ];
+  const result = core.rowsToTransactions(rows);
+  assert.equal(result.headerIndex, 2);
+  assert.equal(result.source, 'bank');
+  assert.equal(result.transactions.length, 2);
+  assert.equal(result.transactions[0].date, '2026-12-05');
+  assert.equal(result.transactions[1].type, 'income');
+});
+
+test('카드 파일: 취소 구분과 음수 금액을 취소로 인식한다', () => {
+  const rows = [
+    ['이용일자', '이용가맹점', '이용금액', '승인번호', '거래구분'],
+    ['2026-12-06', '무신사', '30,000', 'A1', '승인'],
+    ['2026-12-06', '무신사', '30,000', 'A1', '승인취소'],
+    ['2026-12-07', '쿠팡', '-5,000', 'A2', '']
+  ];
+  const result = core.rowsToTransactions(rows);
+  assert.equal(result.source, 'card');
+  assert.deepEqual(result.transactions.map((t) => t.type), ['expense', 'cancel', 'cancel']);
+  const items = core.analyze(result.transactions);
+  assert.equal(core.summarizeMonth(items, '2026-12').expense, 0);
+});
+
+test('EUC-KR CSV 디코딩', () => {
+  // "거래일자" in EUC-KR
+  const eucKr = new Uint8Array([0xb0, 0xc5, 0xb7, 0xa1, 0xc0, 0xcf, 0xc0, 0xda]);
+  assert.equal(core.decodeTextBuffer(eucKr), '거래일자');
+});
+
+test('취소 소급으로 지난달 합계가 바뀌면 변경 알림을 만든다', () => {
+  const before = tx([
+    { source: 'card', date: '2026-12-28', merchant: '다이소', type: 'expense', amount: 15000, approvalNo: 'C1' }
+  ]);
+  const after = before.concat(tx([
+    { source: 'card', date: '2027-01-03', merchant: '다이소', type: 'cancel', amount: 15000, approvalNo: 'C1' }
+  ]));
+  const notices = core.monthlyChangeNotices(before, after);
+  assert.equal(notices.length, 1);
+  assert.equal(notices[0].month, '2026-12');
+  assert.equal(notices[0].diff, 15000);
+});
+
+test('카테고리 자동 분류와 사용자 규칙 우선 적용', () => {
+  assert.equal(core.classifyMerchant('스타벅스 잠실점'), '카페');
+  assert.equal(core.classifyMerchant('넷플릭스'), '구독');
+  assert.equal(core.classifyMerchant('처음보는가게'), '미분류');
+  const rules = { [core.normalizeMerchant('처음보는가게')]: '여가' };
+  assert.equal(core.classifyMerchant('처음보는가게', rules), '여가');
+});
+
+test('고정비 후보: 같은 가맹점·비슷한 금액이 여러 달 반복되면 탐지', () => {
+  const items = core.analyze(core.sampleTransactions());
+  const fixed = core.fixedCostCandidates(items);
+  const names = fixed.map((f) => f.merchant);
+  assert.ok(names.includes('넷플릭스'));
+  assert.ok(names.includes('월세'));
+});
+
+test('샘플 데이터 전체 분석이 오류 없이 동작한다', () => {
+  const items = core.analyze(core.sampleTransactions());
+  const dec = core.summarizeMonth(items, '2026-12');
+  assert.equal(dec.income, 2800000);
+  // 카드대금·본인 이체·체크카드 중복·취소 상쇄가 반영되어 있어야 한다
+  const excludedReasons = items.filter((i) => i.excluded).map((i) => i.excluded);
+  assert.ok(excludedReasons.includes('카드대금'));
+  assert.ok(excludedReasons.includes('본인 이체'));
+  assert.ok(excludedReasons.includes('계좌·카드 중복'));
+  // 다이소 12월 승인분은 1월 취소로 12월에서 차감
+  const daiso = items.find((i) => i.merchant === '다이소' && i.type === 'expense');
+  assert.equal(daiso.remaining, 0);
+});
