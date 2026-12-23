@@ -7,6 +7,7 @@
   var state = load();
   var currentTab = 'home';
   var currentMonth = null;
+  var txFilter = 'all';
   var importMessage = null;
 
   function load() {
@@ -52,17 +53,43 @@
     return currentMonth;
   }
 
-  function monthPickerHtml() {
-    return '<div class="month-row"><input type="month" id="month-input" value="' + esc(currentMonth) + '"></div>';
+  function shiftMonth(month, delta) {
+    var y = parseInt(month.slice(0, 4), 10);
+    var m = parseInt(month.slice(5, 7), 10) + delta;
+    while (m < 1) { y -= 1; m += 12; }
+    while (m > 12) { y += 1; m -= 12; }
+    return y + '-' + String(m).padStart(2, '0');
   }
 
-  function bindMonthPicker() {
-    var input = document.getElementById('month-input');
-    if (input) {
-      input.addEventListener('change', function () {
-        if (input.value) { currentMonth = input.value; render(); }
+  function monthStepperHtml() {
+    var label = currentMonth.slice(0, 4) + '년 ' + parseInt(currentMonth.slice(5, 7), 10) + '월';
+    return '<div class="month-stepper">' +
+      '<button class="step-btn" id="month-prev" aria-label="이전 달">‹</button>' +
+      '<div class="month-label">' + esc(label) + '</div>' +
+      '<button class="step-btn" id="month-next" aria-label="다음 달">›</button></div>';
+  }
+
+  function bindMonthStepper() {
+    var prev = document.getElementById('month-prev');
+    var next = document.getElementById('month-next');
+    if (prev) prev.addEventListener('click', function () { currentMonth = shiftMonth(currentMonth, -1); render(); });
+    if (next) next.addEventListener('click', function () { currentMonth = shiftMonth(currentMonth, 1); render(); });
+  }
+
+  function categoryOptions(selected) {
+    return core.CATEGORIES.map(function (cat) {
+      return '<option value="' + esc(cat) + '"' + (cat === selected ? ' selected' : '') + '>' + esc(cat) + '</option>';
+    }).join('');
+  }
+
+  function bindCategorySelects(selector) {
+    document.querySelectorAll(selector).forEach(function (select) {
+      select.addEventListener('change', function () {
+        state.rules[core.normalizeMerchant(select.dataset.merchant)] = select.value;
+        save();
+        render();
       });
-    }
+    });
   }
 
   // ---------- 홈 ----------
@@ -70,44 +97,67 @@
     ensureMonth(items);
     if (state.transactions.length === 0) {
       return '<div class="empty"><div class="big">아직 거래가 없습니다</div>' +
-        '가져오기 탭에서 KB 계좌·카드 엑셀 파일을 선택하거나,<br>샘플 데이터로 먼저 둘러보세요.</div>';
+        '가져오기 탭에서 계좌·카드 엑셀 파일을 선택하면<br>자동으로 계산해 보여드립니다.</div>';
     }
     var summary = core.summarizeMonth(items, currentMonth);
     var prev = core.summarizeMonth(items, core.prevMonth(currentMonth));
     var diff = summary.expense - prev.expense;
     var diffText = prev.expense === 0
       ? '전월 데이터가 없습니다.'
-      : '전월 지출 ' + won(prev.expense) + ' 대비 ' + (diff >= 0 ? '+' : '') + won(diff);
+      : '전월 지출보다 ' + (diff >= 0 ? '+' : '') + won(diff);
     var savings = summary.savingsRate == null ? '-' : Math.round(summary.savingsRate * 100) + '%';
+
     var budgetHtml = '';
     if (state.budget > 0) {
       var left = state.budget - summary.expense;
-      budgetHtml = '<div class="sub">총예산 ' + won(state.budget) + ' · 남은 예산 <b style="color:' +
-        (left >= 0 ? 'var(--green)' : 'var(--red)') + '">' + won(left) + '</b></div>';
+      budgetHtml = '<div class="sub">총예산 ' + won(state.budget) + ' · 남은 예산 <b class="' +
+        (left >= 0 ? 'pos' : 'neg') + '">' + won(left) + '</b></div>';
     }
+
+    var categoryHtml;
+    if (summary.categories.length === 0) {
+      categoryHtml = '<div class="sub">이 달 지출이 없습니다.</div>';
+    } else {
+      categoryHtml = summary.categories.map(function (cat) {
+        return '<div class="bar-row"><div class="bar-head"><span>' + esc(cat.name) +
+          '</span><span class="amt">' + won(cat.amount) + ' · ' + Math.round(cat.ratio * 100) + '%</span></div>' +
+          '<div class="bar-track"><div class="bar-fill" style="width:' + Math.max(2, cat.ratio * 100) + '%"></div></div></div>';
+      }).join('');
+      var unclassified = summary.categories.filter(function (c) { return c.name === '미분류'; })[0];
+      if (unclassified && unclassified.ratio >= 0.3) {
+        categoryHtml += '<div class="sub">미분류가 많습니다. 거래 탭에서 가맹점별로 한 번만 정하면 같은 가맹점은 전부 자동 적용됩니다.</div>';
+      }
+    }
+
     var fixed = core.fixedCostCandidates(items).slice(0, 6);
     var fixedHtml = fixed.length
-      ? '<div class="card"><h2>고정비 후보</h2>' + fixed.map(function (f) {
+      ? '<section class="card"><h2>고정비 후보</h2>' + fixed.map(function (f) {
           return '<div class="fixed-row"><span>' + esc(f.merchant) +
             ' <span class="badge">' + f.monthCount + '개월 반복</span></span><b>' + won(f.average) + '</b></div>';
-        }).join('') + '</div>'
+        }).join('') + '</section>'
       : '';
 
-    return monthPickerHtml() +
-      '<div class="card"><div class="summary-grid">' +
-      '<div class="summary-item"><div class="label">수입</div><div class="value income">' + won(summary.income) + '</div></div>' +
-      '<div class="summary-item"><div class="label">지출 (취소 차감 순액)</div><div class="value expense">' + won(summary.expense) + '</div></div>' +
-      '<div class="summary-item"><div class="label">잔액</div><div class="value">' + won(summary.balance) + '</div></div>' +
-      '<div class="summary-item"><div class="label">저축률</div><div class="value">' + savings + '</div></div>' +
-      '</div><div class="sub">' + esc(diffText) + '</div>' + budgetHtml + '</div>' +
-      '<div class="card"><h2>월 총예산</h2>' +
+    return monthStepperHtml() +
+      '<section class="card hero">' +
+      '<div class="hero-label">지출</div>' +
+      '<div class="hero-value">' + won(summary.expense) + '</div>' +
+      '<div class="sub">' + esc(diffText) + ' · 취소 차감 순액</div>' +
+      '<div class="stat-row">' +
+      '<div class="stat"><span>수입</span><b class="pos">' + won(summary.income) + '</b></div>' +
+      '<div class="stat"><span>잔액</span><b>' + won(summary.balance) + '</b></div>' +
+      '<div class="stat"><span>저축률</span><b>' + savings + '</b></div>' +
+      '</div>' + budgetHtml + '</section>' +
+      '<section class="card"><h2>카테고리별 지출</h2>' +
+      '<p class="section-note">어디에 썼는지 자동으로 나눈 결과입니다.</p>' +
+      categoryHtml + '</section>' +
+      fixedHtml +
+      '<details class="card budget-card"><summary>월 총예산 설정</summary>' +
       '<input type="number" id="budget-input" inputmode="numeric" placeholder="예: 1500000" value="' + (state.budget || '') + '">' +
-      '<button class="btn secondary" id="budget-save">예산 저장</button></div>' +
-      fixedHtml;
+      '<button class="btn secondary" id="budget-save">예산 저장</button></details>';
   }
 
   function bindHome() {
-    bindMonthPicker();
+    bindMonthStepper();
     var btn = document.getElementById('budget-save');
     if (btn) {
       btn.addEventListener('click', function () {
@@ -119,77 +169,105 @@
     }
   }
 
-  // ---------- 분류 ----------
-  function renderCategories(items) {
-    ensureMonth(items);
-    var summary = core.summarizeMonth(items, currentMonth);
-    if (summary.categories.length === 0) {
-      return monthPickerHtml() + '<div class="empty">이 달 지출이 없습니다.</div>';
+  // ---------- 거래 ----------
+  var FILTERS = [
+    ['all', '전체'],
+    ['unclassified', '미분류'],
+    ['income', '수입'],
+    ['expense', '지출'],
+    ['cancel', '취소·제외']
+  ];
+
+  function matchesFilter(item) {
+    if (txFilter === 'all') return true;
+    if (txFilter === 'unclassified') {
+      return item.type === 'expense' && !item.excluded && item.remaining > 0 && item.category === '미분류';
     }
-    var bars = summary.categories.map(function (cat) {
-      return '<div class="bar-row"><div class="bar-head"><span>' + esc(cat.name) +
-        '</span><span class="amt">' + won(cat.amount) + ' · ' + Math.round(cat.ratio * 100) + '%</span></div>' +
-        '<div class="bar-track"><div class="bar-fill" style="width:' + Math.max(2, cat.ratio * 100) + '%"></div></div></div>';
-    }).join('');
-    return monthPickerHtml() + '<div class="card"><h2>' + esc(currentMonth) + ' 카테고리별 지출</h2>' + bars + '</div>';
+    if (txFilter === 'income') return item.type === 'income';
+    if (txFilter === 'expense') return item.type === 'expense' && !item.excluded;
+    if (txFilter === 'cancel') return item.type === 'cancel' || !!item.excluded;
+    return true;
   }
 
-  // ---------- 거래 ----------
+  function unclassifiedGroups(items) {
+    var groups = {};
+    items.forEach(function (item) {
+      if (item.month !== currentMonth || item.type !== 'expense' || item.excluded) return;
+      if (item.remaining <= 0 || item.category !== '미분류') return;
+      var key = core.normalizeMerchant(item.merchant);
+      if (!groups[key]) groups[key] = { merchant: item.merchant, count: 0, amount: 0 };
+      groups[key].count++;
+      groups[key].amount += item.remaining;
+    });
+    return Object.keys(groups).map(function (k) { return groups[k]; })
+      .sort(function (a, b) { return b.amount - a.amount; });
+  }
+
   function renderTransactions(items) {
     ensureMonth(items);
-    var monthItems = items
-      .filter(function (i) { return i.month === currentMonth; })
-      .sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; });
-    if (monthItems.length === 0) {
-      return monthPickerHtml() + '<div class="empty">이 달 거래가 없습니다.</div>';
+    var chips = '<div class="chip-row">' + FILTERS.map(function (f) {
+      return '<button class="chip' + (txFilter === f[0] ? ' active' : '') + '" data-filter="' + f[0] + '">' + f[1] + '</button>';
+    }).join('') + '</div>';
+
+    var groups = unclassifiedGroups(items);
+    var groupHtml = '';
+    if (groups.length > 0) {
+      groupHtml = '<section class="card"><h2>미분류 가맹점 ' + groups.length + '곳</h2>' +
+        '<p class="section-note">가맹점마다 한 번만 정하면 같은 가맹점 거래 전부에 자동 적용됩니다. 거래를 하나하나 분류할 필요는 없습니다.</p>' +
+        groups.map(function (g) {
+          return '<div class="group-row"><div class="group-main">' +
+            '<div class="tx-merchant">' + esc(g.merchant) + '</div>' +
+            '<div class="tx-meta">' + g.count + '건 · ' + won(g.amount) + '</div></div>' +
+            '<select class="cat-select group-cat" data-merchant="' + esc(g.merchant) + '" aria-label="카테고리 선택">' +
+            categoryOptions('미분류') + '</select></div>';
+        }).join('') + '</section>';
     }
-    var rows = monthItems.map(function (item) {
-      var badges = '';
-      if (item.excluded) badges += '<span class="badge">' + esc(item.excluded) + ' 제외</span>';
-      if (item.type === 'expense' && item.cancelledAmount > 0 && item.remaining === 0) badges += '<span class="badge">취소됨</span>';
-      if (item.type === 'expense' && item.cancelledAmount > 0 && item.remaining > 0) {
-        badges += '<span class="badge">부분취소 -' + won(item.cancelledAmount) + '</span>';
-      }
-      if (item.type === 'cancel' && item.unmatched > 0) badges += '<span class="badge warn">미매칭 취소 ' + won(item.unmatched) + '</span>';
-      if (item.type === 'cancel' && item.allocations.length > 0) {
-        badges += '<span class="badge">' + esc(item.allocations[0].month) + ' 지출에서 차감</span>';
-      }
 
-      var amountText, amountClass = '';
-      if (item.type === 'income') { amountText = '+' + won(item.amount); amountClass = 'income'; }
-      else if (item.type === 'cancel') { amountText = '취소 ' + won(item.amount); amountClass = 'cancel'; }
-      else { amountText = '-' + won(item.remaining); }
+    var monthItems = items
+      .filter(function (i) { return i.month === currentMonth && matchesFilter(i); })
+      .sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; });
 
-      var categoryControl = '';
-      if (item.type === 'expense' && !item.excluded) {
-        var options = core.CATEGORIES.map(function (cat) {
-          return '<option value="' + esc(cat) + '"' + (cat === item.category ? ' selected' : '') + '>' + esc(cat) + '</option>';
-        }).join('');
-        categoryControl = '<select class="cat-select" data-merchant="' + esc(item.merchant) + '" aria-label="카테고리 변경">' + options + '</select>';
-      }
+    var listHtml;
+    if (monthItems.length === 0) {
+      listHtml = '<div class="empty">해당 거래가 없습니다.</div>';
+    } else {
+      listHtml = '<section class="card"><h2>거래 ' + monthItems.length + '건</h2>' + monthItems.map(function (item) {
+        var badges = '';
+        if (item.excluded) badges += '<span class="badge">' + esc(item.excluded) + ' 제외</span>';
+        if (item.type === 'expense' && item.cancelledAmount > 0 && item.remaining === 0) badges += '<span class="badge">취소됨</span>';
+        if (item.type === 'expense' && item.cancelledAmount > 0 && item.remaining > 0) {
+          badges += '<span class="badge">부분취소 -' + won(item.cancelledAmount) + '</span>';
+        }
+        if (item.type === 'cancel' && item.unmatched > 0) badges += '<span class="badge warn">미매칭 취소 ' + won(item.unmatched) + '</span>';
+        if (item.type === 'cancel' && item.allocations.length > 0) {
+          badges += '<span class="badge">' + esc(item.allocations[0].month) + ' 지출에서 차감</span>';
+        }
 
-      return '<div class="tx-row"><div class="tx-main">' +
-        '<div class="tx-merchant">' + esc(item.merchant) + badges + '</div>' +
-        '<div class="tx-meta">' + esc(item.date) + ' · ' + (item.source === 'card' ? '카드' : '계좌') +
-        (item.type !== 'income' ? ' · ' + esc(item.category) : '') + '</div></div>' +
-        categoryControl +
-        '<div class="tx-amount ' + amountClass + '">' + amountText + '</div></div>';
-    }).join('');
+        var amountText, amountClass = '';
+        if (item.type === 'income') { amountText = '+' + won(item.amount); amountClass = 'income'; }
+        else if (item.type === 'cancel') { amountText = '취소 ' + won(item.amount); amountClass = 'cancel'; }
+        else { amountText = '-' + won(item.remaining); }
 
-    return monthPickerHtml() +
-      '<div class="card"><h2>' + esc(currentMonth) + ' 거래 ' + monthItems.length + '건</h2>' + rows +
-      '<div class="sub">카테고리를 바꾸면 같은 가맹점은 다음부터 자동으로 그 카테고리로 분류됩니다.</div></div>';
+        return '<div class="tx-row"><div class="tx-main">' +
+          '<div class="tx-merchant">' + esc(item.merchant) + badges + '</div>' +
+          '<div class="tx-meta">' + esc(item.date) + ' · ' + (item.source === 'card' ? '카드' : '계좌') +
+          (item.type !== 'income' ? ' · ' + esc(item.category) : '') + '</div></div>' +
+          '<div class="tx-amount ' + amountClass + '">' + amountText + '</div></div>';
+      }).join('') + '</section>';
+    }
+
+    return monthStepperHtml() + chips + groupHtml + listHtml;
   }
 
   function bindTransactions() {
-    bindMonthPicker();
-    document.querySelectorAll('.cat-select').forEach(function (select) {
-      select.addEventListener('change', function () {
-        state.rules[core.normalizeMerchant(select.dataset.merchant)] = select.value;
-        save();
+    bindMonthStepper();
+    document.querySelectorAll('.chip').forEach(function (chip) {
+      chip.addEventListener('click', function () {
+        txFilter = chip.dataset.filter;
         render();
       });
     });
+    bindCategorySelects('.group-cat');
   }
 
   // ---------- 가져오기 ----------
@@ -199,26 +277,29 @@
       messageHtml = '<div class="notice ' + (importMessage.ok ? 'ok' : '') + '">' + importMessage.html + '</div>';
     }
     return messageHtml +
-      '<div class="card"><h2>엑셀 파일 가져오기</h2>' +
-      '<div class="sub" style="margin:0 0 12px">KB 계좌·카드 파일을 여러 개 한 번에 선택할 수 있습니다. ' +
-      'CSV/XLSX/XLS를 지원하고, 파일은 이 기기 안에서만 처리됩니다.</div>' +
+      '<section class="card"><h2>엑셀 파일 가져오기</h2>' +
+      '<p class="section-note">계좌·카드 파일을 여러 개 한 번에 선택할 수 있습니다. ' +
+      'CSV/XLSX/XLS를 지원하고, 파일은 이 기기 안에서만 처리됩니다.</p>' +
       '<label class="field-label" for="source-select">파일 종류</label>' +
       '<select class="field" id="source-select">' +
       '<option value="auto">자동 판별</option><option value="bank">계좌 파일</option><option value="card">카드 파일</option></select>' +
       '<input type="file" id="file-input" accept=".csv,.xlsx,.xls" multiple style="display:none">' +
-      '<button class="btn" id="file-button">파일 선택</button></div>' +
-      '<div class="card"><h2>샘플·백업</h2>' +
-      '<button class="btn secondary" id="sample-button">샘플 데이터 넣기 (가짜 거래)</button>' +
-      '<button class="btn secondary" id="backup-export">백업 JSON 내보내기</button>' +
-      '<input type="file" id="backup-input" accept=".json" style="display:none">' +
-      '<button class="btn secondary" id="backup-import">백업 JSON 가져오기</button>' +
-      '<button class="btn danger" id="reset-button">전체 초기화</button>' +
-      '<div class="sub">현재 저장된 거래 ' + state.transactions.length + '건 · 가맹점 규칙 ' +
-      Object.keys(state.rules).length + '개</div></div>' +
-      '<div class="card"><h2>파일 받는 방법</h2><div class="sub" style="margin:0">' +
-      '계좌: PC KB국민은행 인터넷뱅킹 → 조회 → 거래내역조회 → 엑셀저장<br>' +
-      '카드: PC KB국민카드 홈페이지 → My KB → 이용내역/매출전표 → 엑셀파일저장<br>' +
-      'PDF 증명서가 아니라 엑셀 파일이어야 합니다.</div></div>';
+      '<button class="btn" id="file-button">파일 선택</button>' +
+      '<div class="sub">현재 저장된 거래 ' + state.transactions.length + '건</div></section>' +
+      '<section class="card"><h2>파일 받는 방법</h2><div class="sub guide">' +
+      '계좌: 주거래 은행 PC 인터넷뱅킹 → 조회 → 거래내역조회 → 엑셀 저장<br>' +
+      '카드: 카드사 홈페이지 → 이용내역 → 엑셀 저장<br>' +
+      '모바일 앱은 PDF만 주는 경우가 많아 PC를 권장합니다.<br>' +
+      'PDF 증명서가 아니라 엑셀/CSV 파일이어야 합니다.</div></section>' +
+      '<button class="text-btn danger" id="reset-button">전체 초기화</button>';
+  }
+
+  function countBySourceAndType(transactions) {
+    var counts = { bank: { income: 0, expense: 0, cancel: 0 }, card: { income: 0, expense: 0, cancel: 0 } };
+    transactions.forEach(function (tx) {
+      if (counts[tx.source] && counts[tx.source][tx.type] != null) counts[tx.source][tx.type]++;
+    });
+    return counts;
   }
 
   function applyImport(incoming, label) {
@@ -226,9 +307,38 @@
     var result = core.mergeTransactions(before, incoming);
     state.transactions = result.merged;
     save();
-    var notices = core.monthlyChangeNotices(before, state.transactions, { rules: state.rules });
-    var html = esc(label) + ': ' + result.addedCount + '건 추가, 중복 ' + result.duplicateCount + '건 제외.';
-    notices.forEach(function (notice) {
+    var counts = countBySourceAndType(incoming);
+    var lines = [];
+    if (counts.bank.income + counts.bank.expense + counts.bank.cancel > 0) {
+      lines.push('계좌 파일: 수입 ' + counts.bank.income + '건 · 지출 ' + counts.bank.expense + '건' +
+        (counts.bank.cancel ? ' · 취소 ' + counts.bank.cancel + '건' : ''));
+    }
+    if (counts.card.income + counts.card.expense + counts.card.cancel > 0) {
+      lines.push('카드 파일: 지출 ' + counts.card.expense + '건 · 취소 ' + counts.card.cancel + '건' +
+        (counts.card.income ? ' · 수입 ' + counts.card.income + '건' : ''));
+    }
+    var html = esc(label) + ': ' + result.addedCount + '건 추가, 중복 ' + result.duplicateCount + '건 제외' +
+      (result.updatedCount ? ', 기존 거래 ' + result.updatedCount + '건 정보 교체' : '') + '.';
+    if (lines.length) html += '<br>' + lines.map(esc).join('<br>');
+
+    var incomingIds = {};
+    incoming.forEach(function (tx) { incomingIds[tx.id] = true; });
+    var incomeItems = analyzed().filter(function (i) { return i.type === 'income' && incomingIds[i.id]; });
+    if (incomeItems.length > 0) {
+      var reflected = incomeItems.filter(function (i) { return !i.excluded; }).length;
+      var excludedReasons = {};
+      incomeItems.forEach(function (i) {
+        if (i.excluded) excludedReasons[i.excluded] = (excludedReasons[i.excluded] || 0) + 1;
+      });
+      var excludedTotal = incomeItems.length - reflected;
+      html += '<br>수입 ' + reflected + '건 반영';
+      if (excludedTotal > 0) {
+        html += ', ' + excludedTotal + '건 제외(' +
+          Object.keys(excludedReasons).map(function (r) { return r + ' ' + excludedReasons[r] + '건'; }).join(', ') + ')';
+      }
+      html += '.';
+    }
+    core.monthlyChangeNotices(before, state.transactions, { rules: state.rules }).forEach(function (notice) {
       html += '<br>' + esc(notice.message);
     });
     var unmatched = analyzed().filter(function (i) { return i.type === 'cancel' && i.unmatched > 0; });
@@ -264,14 +374,14 @@
       var allIncoming = [];
       var errors = [];
       var chain = Promise.resolve();
-      files.forEach(function (file) {
+      files.forEach(function (file, index) {
         chain = chain.then(function () {
           return readFileAsRows(file).then(function (rows) {
             var result = core.rowsToTransactions(rows, { sourceHint: sourceHint });
-            if (result.error) errors.push(file.name + ': ' + result.error);
+            if (result.error) errors.push((index + 1) + '번째 파일: ' + result.error);
             else allIncoming = allIncoming.concat(result.transactions);
           }).catch(function (err) {
-            errors.push(file.name + ': ' + err.message);
+            errors.push((index + 1) + '번째 파일: ' + err.message);
           });
         });
       });
@@ -285,44 +395,6 @@
         } else {
           importMessage = { ok: false, html: errors.map(esc).join('<br>') || '가져올 거래가 없습니다.' };
         }
-        render();
-      });
-    });
-
-    document.getElementById('sample-button').addEventListener('click', function () {
-      applyImport(core.sampleTransactions(), '샘플 데이터');
-      render();
-    });
-
-    document.getElementById('backup-export').addEventListener('click', function () {
-      var blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
-      var url = URL.createObjectURL(blob);
-      var a = document.createElement('a');
-      a.href = url;
-      a.download = 'jhp-ledger-backup.json';
-      a.click();
-      URL.revokeObjectURL(url);
-    });
-
-    var backupInput = document.getElementById('backup-input');
-    document.getElementById('backup-import').addEventListener('click', function () { backupInput.click(); });
-    backupInput.addEventListener('change', function () {
-      var file = backupInput.files && backupInput.files[0];
-      if (!file) return;
-      file.text().then(function (text) {
-        var parsed = JSON.parse(text);
-        if (!Array.isArray(parsed.transactions)) throw new Error('백업 형식이 아닙니다.');
-        state = {
-          transactions: parsed.transactions,
-          rules: parsed.rules || {},
-          budget: parsed.budget || 0
-        };
-        save();
-        currentMonth = null;
-        importMessage = { ok: true, html: '백업을 불러왔습니다. 거래 ' + state.transactions.length + '건.' };
-        render();
-      }).catch(function (err) {
-        importMessage = { ok: false, html: '백업 가져오기 실패: ' + esc(err.message) };
         render();
       });
     });
@@ -342,7 +414,6 @@
     var items = analyzed();
     var view = document.getElementById('view');
     if (currentTab === 'home') { view.innerHTML = renderHome(items); bindHome(); }
-    else if (currentTab === 'categories') { view.innerHTML = renderCategories(items); bindMonthPicker(); }
     else if (currentTab === 'transactions') { view.innerHTML = renderTransactions(items); bindTransactions(); }
     else { view.innerHTML = renderImport(); bindImport(); }
     document.querySelectorAll('.nav-btn').forEach(function (btn) {
@@ -358,7 +429,7 @@
   });
 
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('sw.js').catch(function () { /* 오프라인 캐시는 선택 기능 */ });
+    navigator.serviceWorker.register('sw.js?v=2').catch(function () { /* 오프라인 캐시는 선택 기능 */ });
   }
 
   render();

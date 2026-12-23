@@ -195,3 +195,138 @@ test('샘플 데이터 전체 분석이 오류 없이 동작한다', () => {
   const daiso = items.find((i) => i.merchant === '다이소' && i.type === 'expense');
   assert.equal(daiso.remaining, 0);
 });
+
+test('계좌 양식: 적요보다 보낸분/받는분을 가맹점으로 잡고 분류한다', () => {
+  const rows = [
+    ['거래일시', '적요', '보낸분/받는분', '출금액', '입금액', '잔액', '송금메모', '거래점'],
+    ['2026-12-03 12:30', '체크카드', '스타벅스 잠실점', '6,100', '', '900,000', '', '잠실'],
+    ['2026-12-05 09:00', '자동이체', 'SK텔레콤', '55,000', '', '845,000', '통신요금', ''],
+    ['2026-12-25 09:00', '급여', '회사', '', '2,800,000', '3,645,000', '', '']
+  ];
+  const result = core.rowsToTransactions(rows);
+  assert.equal(result.source, 'bank');
+  assert.equal(result.transactions[0].merchant, '스타벅스 잠실점');
+  const items = core.analyze(result.transactions);
+  assert.equal(items[0].category, '카페');
+  assert.equal(items[1].category, '주거·통신');
+  assert.equal(items[2].type, 'income');
+});
+
+test('카드 양식: 이용하신곳과 업종으로 분류한다', () => {
+  const rows = [
+    ['이용일자', '이용하신곳', '업종', '이용금액', '승인번호', '거래구분'],
+    ['2026-12-06', '처음보는상호', '한식 음식점', '18,000', 'D1', '승인'],
+    ['2026-12-07', '또다른상호', '온라인쇼핑', '42,000', 'D2', '승인'],
+    ['2026-12-08', '세번째상호', '커피전문점', '5,500', 'D3', '승인']
+  ];
+  const result = core.rowsToTransactions(rows);
+  assert.equal(result.source, 'card');
+  assert.equal(result.transactions[0].merchant, '처음보는상호');
+  assert.equal(result.transactions[0].industry, '한식 음식점');
+  const items = core.analyze(result.transactions);
+  assert.deepEqual(items.map((i) => i.category), ['식비', '쇼핑', '카페']);
+});
+
+test('재가져오기: 적요성 가맹점을 구체적인 상대방으로 교체 병합한다', () => {
+  const oldRows = [
+    ['거래일자', '적요', '출금액', '입금액', '잔액'],
+    ['2026-12-03', '체크카드', '6,100', '', '900,000']
+  ];
+  const newRows = [
+    ['거래일시', '적요', '보낸분/받는분', '출금액', '입금액', '잔액'],
+    ['2026-12-03 12:30', '체크카드', '스타벅스 잠실점', '6,100', '', '900,000']
+  ];
+  const first = core.mergeTransactions([], core.rowsToTransactions(oldRows).transactions);
+  assert.equal(first.merged[0].merchant, '체크카드');
+
+  const second = core.mergeTransactions(first.merged, core.rowsToTransactions(newRows).transactions);
+  assert.equal(second.addedCount, 0);
+  assert.equal(second.updatedCount, 1);
+  assert.equal(second.merged.length, 1);
+  assert.equal(second.merged[0].merchant, '스타벅스 잠실점');
+  assert.equal(core.analyze(second.merged)[0].category, '카페');
+
+  // 새 파일을 또 넣어도 중복이 생기지 않는다
+  const third = core.mergeTransactions(second.merged, core.rowsToTransactions(newRows).transactions);
+  assert.equal(third.addedCount, 0);
+  assert.equal(third.merged.length, 1);
+});
+
+test('계좌 양식: 입금액(원) 헤더와 빈 출금액 셀에서 수입을 잡는다', () => {
+  const rows = [
+    ['거래일시', '적요', '보낸분/받는분', '출금액(원)', '입금액(원)', '잔액(원)', '송금메모'],
+    ['2026-12-25 09:00', '전자금융이체', '회사', '', '2,800,000', '3,700,000', '급여'],
+    ['2026-12-05 09:00', '자동이체', '집주인', '550,000', '', '900,000', '월세']
+  ];
+  const result = core.rowsToTransactions(rows);
+  assert.equal(result.source, 'bank');
+  assert.equal(result.transactions.length, 2);
+  assert.equal(result.transactions[0].type, 'income');
+  assert.equal(result.transactions[0].amount, 2800000);
+  const items = core.analyze(result.transactions);
+  assert.equal(items[0].excluded, null);
+  assert.equal(core.summarizeMonth(items, '2026-12').income, 2800000);
+});
+
+test('급여 입금은 같은 날 같은 금액 이체 지출이 있어도 제외되지 않는다', () => {
+  const items = core.analyze(tx([
+    { source: 'bank', date: '2026-12-25', merchant: '회사', type: 'income', amount: 2800000, classifyText: '회사 전자금융이체 급여' },
+    { source: 'bank', date: '2026-12-25', merchant: '홍길동 이체', type: 'expense', amount: 2800000 }
+  ]));
+  assert.equal(items[0].excluded, null);
+  assert.equal(core.summarizeMonth(items, '2026-12').income, 2800000);
+});
+
+test('본인 이체 쌍은 양쪽 모두 본인 표기가 명확할 때만 제외한다', () => {
+  const items = core.analyze(tx([
+    { source: 'bank', date: '2026-12-03', merchant: '내계좌이체', type: 'income', amount: 200000 },
+    { source: 'bank', date: '2026-12-03', merchant: '내계좌이체', type: 'expense', amount: 200000 }
+  ]));
+  assert.equal(core.summarizeMonth(items, '2026-12').income, 0);
+  assert.equal(core.summarizeMonth(items, '2026-12').expense, 0);
+});
+
+test('입금 메모에 환불 단어가 있어도 승인번호 근거 없으면 수입이다', () => {
+  const rows = [
+    ['거래일시', '적요', '보낸분/받는분', '출금액', '입금액', '잔액', '송금메모'],
+    ['2026-12-10', '전자금융', '쇼핑몰', '', '30,000', '930,000', '환불'],
+    ['2026-12-11', '전자금융', '회사', '', '100,000', '1,030,000', '취소 정산금']
+  ];
+  const result = core.rowsToTransactions(rows);
+  assert.deepEqual(result.transactions.map((t) => t.type), ['income', 'income']);
+  assert.equal(core.summarizeMonth(core.analyze(result.transactions), '2026-12').income, 130000);
+});
+
+test('입금에 승인번호와 취소 표기가 있으면 취소로 상쇄한다', () => {
+  const rows = [
+    ['거래일시', '적요', '보낸분/받는분', '출금액', '입금액', '잔액', '승인번호', '거래구분'],
+    ['2026-12-10', '체크카드', '다이소', '15,000', '', '900,000', 'E1', '승인'],
+    ['2026-12-12', '체크카드', '다이소', '', '15,000', '915,000', 'E1', '승인취소']
+  ];
+  const result = core.rowsToTransactions(rows);
+  assert.deepEqual(result.transactions.map((t) => t.type), ['expense', 'cancel']);
+  assert.equal(core.summarizeMonth(core.analyze(result.transactions), '2026-12').expense, 0);
+});
+
+test('같은 날짜·상대·금액 입금이 여러 건이어도 사라지지 않는다', () => {
+  const rows = [
+    ['거래일시', '적요', '보낸분/받는분', '출금액', '입금액', '잔액'],
+    ['2026-12-20', '전자금융', '홍길동', '', '50,000', '950,000'],
+    ['2026-12-20', '전자금융', '홍길동', '', '50,000', '1,000,000'],
+    ['2026-12-20', '전자금융', '홍길동', '', '50,000', '1,050,000']
+  ];
+  const first = core.mergeTransactions([], core.rowsToTransactions(rows).transactions);
+  assert.equal(first.addedCount, 3);
+  assert.equal(core.summarizeMonth(core.analyze(first.merged), '2026-12').income, 150000);
+  const second = core.mergeTransactions(first.merged, core.rowsToTransactions(rows).transactions);
+  assert.equal(second.addedCount, 0);
+  assert.equal(second.merged.length, 3);
+});
+
+test('오픈뱅킹 이체 입금은 본인 이체로 제외하지 않는다', () => {
+  const items = core.analyze(tx([
+    { source: 'bank', date: '2026-12-25', merchant: '오픈뱅킹이체', type: 'income', amount: 2800000 }
+  ]));
+  assert.equal(items[0].excluded, null);
+  assert.equal(core.summarizeMonth(items, '2026-12').income, 2800000);
+});

@@ -1,11 +1,11 @@
 /* JHP 가계부 서비스 워커: 앱 셸만 캐시한다. 거래 데이터는 캐시하지 않는다. */
-var CACHE_VERSION = 'jhp-ledger-v1';
+var CACHE_VERSION = 'jhp-ledger-v2';
 var APP_SHELL = [
   './',
   './index.html',
-  './styles.css',
-  './core.js',
-  './app.js',
+  './styles.css?v=2',
+  './core.js?v=2',
+  './app.js?v=2',
   './manifest.webmanifest',
   './icon.svg'
 ];

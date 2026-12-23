@@ -14,15 +14,26 @@
 
   var CATEGORIES = ['식비', '카페', '교통', '쇼핑', '주거·통신', '구독', '의료', '여가', '기타', '미분류'];
 
+  var INDUSTRY_RULES = [
+    ['카페', ['커피전문점', '커피', '카페', '제과점', '베이커리']],
+    ['식비', ['음식점', '한식', '중식', '일식', '양식', '분식', '패스트푸드', '치킨', '피자', '편의점', '슈퍼마켓', '식료품', '주점', '호프', '고기', '횟집', '국수', '냉면', '돈까스', '족발', '보쌈']],
+    ['교통', ['대중교통', '주유소', '택시', '버스', '지하철', '철도', '주차장', '자동차정비', '카센터', '통행료']],
+    ['주거·통신', ['통신', '인터넷', '전기', '가스', '수도', '관리비', '보험', '렌탈', '임대']],
+    ['의료', ['병원', '의원', '약국', '치과', '한의원', '의료', '안경']],
+    ['여가', ['영화', '공연', '전시', '서점', '학원', '교육', '숙박', '호텔', '항공', '여행', '스포츠', '헬스', '수영', '골프', '노래방', '게임']],
+    ['쇼핑', ['온라인쇼핑', '대형마트', '마트', '백화점', '의류', '화장품', '잡화', '가구', '가전', '생활용품', '쇼핑', '면세점', '주유상품권']]
+  ];
+
   var CATEGORY_RULES = [
-    ['카페', ['스타벅스', '투썸', '메가커피', '메가엠지씨', '컴포즈', '이디야', '빽다방', '할리스', '폴바셋', '커피빈', '카페', 'coffee', 'cafe']],
-    ['식비', ['배달의민족', '배민', '쿠팡이츠', '요기요', '식당', '김밥', '국밥', '치킨', '피자', '버거', '맥도날드', '롯데리아', '버거킹', '서브웨이', '편의점', 'cu', 'gs25', '세븐일레븐', '이마트24', '베이커리', '파리바게뜨', '뚜레쥬르']],
-    ['교통', ['지하철', '버스', '택시', '카카오t', '카카오모빌리티', '주유', 'gs칼텍스', 'sk에너지', 's-oil', '에쓰오일', '하이패스', '교통카드', '티머니', '코레일', 'srt', '주차']],
-    ['주거·통신', ['월세', '관리비', '통신', 'skt', 'kt', 'lg유플러스', '유플러스', '전기요금', '한국전력', '가스요금', '수도요금', '인터넷', '임대료']],
-    ['구독', ['넷플릭스', 'netflix', '유튜브', 'youtube', '멜론', '스포티파이', 'spotify', '디즈니', '웨이브', '티빙', '쿠팡와우', '구독', '애플닷컴', 'apple.com', '구글플레이', 'google']],
-    ['의료', ['병원', '약국', '의원', '치과', '한의원', '안과', '피부과', '내과', '정형외과']],
-    ['여가', ['cgv', '롯데시네마', '메가박스', '공연', '콘서트', '헬스', '피트니스', '필라테스', '수영', '볼링', '노래방', 'pc방', '게임']],
-    ['쇼핑', ['쿠팡', '무신사', '올리브영', '다이소', '이마트', '홈플러스', '롯데마트', '마트', '네이버페이', '카카오페이', '토스페이', '11번가', '지마켓', '옥션', '아마존', '백화점', '아울렛']]
+    ['카페', ['스타벅스', '투썸', '메가커피', '메가엠지씨', '컴포즈', '이디야', '빽다방', '할리스', '폴바셋', '커피빈', '카페', 'coffee', 'cafe', '커피']],
+    ['식비', ['배달의민족', '배민', '쿠팡이츠', '요기요', '식당', '김밥', '국밥', '치킨', '피자', '버거', '맥도날드', '롯데리아', '버거킹', '서브웨이', '편의점', 'cu', 'gs25', '세븐일레븐', '이마트24', '베이커리', '파리바게뜨', '뚜레쥬르', '음식점', '한식', '중식', '일식', '양식', '분식', '패스트푸드', '고기', '횟집', '술집', '호프']],
+    ['교통', ['지하철', '버스', '택시', '카카오t', '카카오모빌리티', '주유', 'gs칼텍스', 'sk에너지', 's-oil', '에쓰오일', '하이패스', '교통카드', '티머니', '코레일', 'srt', '주차', '대중교통', '주유소', '통행료', '자동차보험']],
+    ['주거·통신', ['월세', '관리비', '통신', 'skt', 'kt', 'lg유플러스', '유플러스', '전기요금', '한국전력', '가스요금', '수도요금', '인터넷', '임대료', '보험료', '보험', '렌탈', '정수기', '공과금', '도시가스', '지역난방']],
+    ['구독', ['넷플릭스', 'netflix', '유튜브', 'youtube', '멜론', '스포티파이', 'spotify', '디즈니', '웨이브', '티빙', '쿠팡와우', '구독', '애플닷컴', 'apple.com', '구글플레이', 'google', 'chatgpt', 'openai']],
+    ['의료', ['병원', '약국', '의원', '치과', '한의원', '안과', '피부과', '내과', '정형외과', '의료', '안경']],
+    ['여가', ['cgv', '롯데시네마', '메가박스', '공연', '콘서트', '헬스', '피트니스', '필라테스', '수영', '볼링', '노래방', 'pc방', '게임', '영화', '서점', '교보문고', '학원', '숙박', '호텔', '항공', '여행', '골프']],
+    ['쇼핑', ['쿠팡', '무신사', '올리브영', '다이소', '이마트', '홈플러스', '롯데마트', '마트', '11번가', '지마켓', '옥션', '아마존', '백화점', '아울렛', '온라인쇼핑', '의류', '화장품', '슈퍼마켓', '대형마트']],
+    ['기타', ['네이버페이', '카카오페이', '토스페이', '페이', 'pg', '결제', '온라인', '플랫폼', '스토어', '쇼핑몰', '마켓', '상점', '판매', '서비스', '수수료', '세금', '이자']]
   ];
 
   // ---------- 기본 유틸 ----------
@@ -100,16 +111,35 @@
     return y + '-' + pad2(m);
   }
 
-  function classifyMerchant(merchant, userRules) {
-    var norm = normalizeMerchant(merchant);
-    if (userRules && userRules[norm]) return userRules[norm];
-    for (var i = 0; i < CATEGORY_RULES.length; i++) {
-      var keywords = CATEGORY_RULES[i][1];
+  function matchRules(text, rules) {
+    var norm = normalizeMerchant(text);
+    if (!norm) return null;
+    for (var i = 0; i < rules.length; i++) {
+      var keywords = rules[i][1];
       for (var j = 0; j < keywords.length; j++) {
-        if (norm.indexOf(normalizeText(keywords[j])) !== -1) return CATEGORY_RULES[i][0];
+        if (norm.indexOf(normalizeText(keywords[j])) !== -1) return rules[i][0];
       }
     }
-    return '미분류';
+    return null;
+  }
+
+  function classifyMerchant(merchant, userRules, extraText) {
+    var norm = normalizeMerchant(merchant);
+    if (userRules && userRules[norm]) return userRules[norm];
+    return matchRules(merchant, CATEGORY_RULES)
+      || (extraText ? matchRules(extraText, INDUSTRY_RULES) || matchRules(extraText, CATEGORY_RULES) : null)
+      || '미분류';
+  }
+
+  function classifyTransaction(tx, userRules) {
+    var norm = normalizeMerchant(tx.merchant);
+    if (userRules && userRules[norm]) return userRules[norm];
+    // 업종 열이 있으면 가맹점명보다 먼저 본다.
+    return matchRules(tx.industry || '', INDUSTRY_RULES)
+      || matchRules(tx.merchant, CATEGORY_RULES)
+      || matchRules(tx.classifyText || '', INDUSTRY_RULES)
+      || matchRules(tx.classifyText || '', CATEGORY_RULES)
+      || '미분류';
   }
 
   // ---------- CSV 파싱 ----------
@@ -182,9 +212,21 @@
 
   // ---------- 헤더 탐지 / 열 매칭 ----------
 
+  // 표시 가맹점 우선순위: 상대방 이름이 적요성 코드보다 먼저다.
+  var MERCHANT_PRIORITY = [
+    '보낸분/받는분', '보낸분받는분', '받는분', '보낸분', '상대계좌예금주명', '예금주명', '거래상대', '상대방',
+    '이용하신곳', '이용하신 곳', '사용하신곳',
+    '기재내용',
+    '가맹점명', '이용가맹점', '가맹점',
+    '거래내용', '상호', '사용처', '거래처', '내용',
+    '적요'
+  ];
+
   var HEADER_KEYWORDS = {
     date: ['거래일자', '이용일자', '승인일자', '거래일시', '이용일시', '승인일시', '거래일', '이용일', '승인일', '날짜', '일자', 'date'],
-    merchant: ['가맹점명', '이용가맹점', '가맹점', '적요', '거래내용', '내용', '상호', '사용처', '거래처', '메모'],
+    merchant: MERCHANT_PRIORITY,
+    industry: ['가맹점업종', '업종명', '업종', '가맹점종류'],
+    memo: ['송금메모', '적요', '거래메모', '메모'],
     withdrawal: ['출금액', '출금', '지급액', '지급', '찾으신금액', '인출액'],
     deposit: ['입금액', '입금', '맡기신금액', '수입액'],
     amount: ['이용금액', '승인금액', '거래금액', '결제금액', '사용금액', '금액', '합계금액'],
@@ -224,21 +266,32 @@
   function mapColumns(headerCells) {
     var normCells = headerCells.map(function (c) { return normalizeText(c); });
     var mapping = {};
-    // 우선순위가 높은 키부터, 정확 일치 우선
-    var order = ['approvalNo', 'date', 'withdrawal', 'deposit', 'amount', 'merchant', 'kind', 'balance', 'cardNo'];
     var used = {};
-    order.forEach(function (key) {
-      var keywords = HEADER_KEYWORDS[key].map(normalizeText);
-      var idx = -1;
-      for (var pass = 0; pass < 2 && idx === -1; pass++) {
+
+    function findByKeywords(keywords, exactOnly) {
+      var normKeywords = keywords.map(normalizeText);
+      for (var k = 0; k < normKeywords.length; k++) {
         for (var i = 0; i < normCells.length; i++) {
-          if (used[i]) continue;
-          var match = keywords.some(function (kw) {
-            return pass === 0 ? normCells[i] === kw : normCells[i].indexOf(kw) !== -1;
-          });
-          if (match) { idx = i; break; }
+          if (used[i] || !normCells[i]) continue;
+          var match = exactOnly
+            ? normCells[i] === normKeywords[k]
+            : normCells[i].indexOf(normKeywords[k]) !== -1;
+          if (match) return i;
         }
       }
+      return -1;
+    }
+
+    // 가맹점은 열 순서가 아니라 키워드 우선순위로 고른다.
+    // (적요 열이 앞에 있어도 보낸분/받는분·이용하신곳을 먼저 잡는다)
+    var merchantIdx = findByKeywords(MERCHANT_PRIORITY, true);
+    if (merchantIdx === -1) merchantIdx = findByKeywords(MERCHANT_PRIORITY, false);
+    if (merchantIdx !== -1) { mapping.merchant = merchantIdx; used[merchantIdx] = true; }
+
+    var order = ['approvalNo', 'date', 'withdrawal', 'deposit', 'amount', 'industry', 'memo', 'kind', 'balance', 'cardNo'];
+    order.forEach(function (key) {
+      var idx = findByKeywords(HEADER_KEYWORDS[key], true);
+      if (idx === -1) idx = findByKeywords(HEADER_KEYWORDS[key], false);
       if (idx !== -1) { mapping[key] = idx; used[idx] = true; }
     });
     return mapping;
@@ -247,10 +300,10 @@
   function detectSource(headerCells, mapping) {
     var joined = headerCells.map(normalizeText).join('|');
     var cardScore = 0, bankScore = 0;
-    ['가맹점', '이용금액', '승인번호', '승인일자', '이용일자', '카드번호', '매출'].forEach(function (kw) {
+    ['가맹점', '이용금액', '승인번호', '승인일자', '이용일자', '카드번호', '매출', '이용하신곳', '업종'].forEach(function (kw) {
       if (joined.indexOf(normalizeText(kw)) !== -1) cardScore++;
     });
-    ['입금액', '출금액', '잔액', '적요', '거래후잔액'].forEach(function (kw) {
+    ['입금액', '출금액', '잔액', '적요', '거래후잔액', '보낸분', '받는분'].forEach(function (kw) {
       if (joined.indexOf(normalizeText(kw)) !== -1) bankScore++;
     });
     if (mapping.withdrawal != null || mapping.deposit != null) bankScore += 2;
@@ -268,6 +321,8 @@
       amount: Math.abs(Math.round(fields.amount || 0)),
       approvalNo: fields.approvalNo ? String(fields.approvalNo).trim() : '',
       kind: fields.kind ? String(fields.kind).trim() : '',
+      industry: fields.industry ? String(fields.industry).trim() : '',
+      classifyText: fields.classifyText ? String(fields.classifyText).trim() : '',
       category: fields.category || null
     };
     var base = [tx.source, tx.date, normalizeMerchant(tx.merchant), tx.type, tx.amount, tx.approvalNo].join('|');
@@ -306,30 +361,40 @@
       var row = rows[i];
       var date = parseDate(row[mapping.date]);
       var merchant = mapping.merchant != null ? String(row[mapping.merchant] || '').trim() : '';
+      var industry = mapping.industry != null ? String(row[mapping.industry] || '').trim() : '';
+      var memo = mapping.memo != null ? String(row[mapping.memo] || '').trim() : '';
+      // 상대방 열이 비어 있으면 적요/메모를 표시 이름으로 쓴다.
+      if (!merchant && memo) merchant = memo;
       if (!date) { skipped++; continue; }
       if (/^(합계|총계|소계|total)/i.test(merchant.replace(/\s/g, ''))) { skipped++; continue; }
 
       var kind = mapping.kind != null ? String(row[mapping.kind] || '').trim() : '';
       var approvalNo = mapping.approvalNo != null ? String(row[mapping.approvalNo] || '').trim() : '';
       var isCancelKind = CANCEL_PATTERN.test(kind) || /^(y|yes|취소)$/i.test(kind);
+      var classifyParts = [];
+      [merchant, industry, memo, kind].forEach(function (part) {
+        if (part && classifyParts.indexOf(part) === -1) classifyParts.push(part);
+      });
+      var classifyText = classifyParts.join(' ');
 
       if (mapping.withdrawal != null || mapping.deposit != null) {
         var withdrawal = mapping.withdrawal != null ? Math.abs(parseAmount(row[mapping.withdrawal])) : 0;
         var deposit = mapping.deposit != null ? Math.abs(parseAmount(row[mapping.deposit])) : 0;
         if (withdrawal > 0) {
-          raw.push({ source: source, date: date, merchant: merchant, type: 'expense', amount: withdrawal, approvalNo: approvalNo, kind: kind });
+          raw.push({ source: source, date: date, merchant: merchant, type: 'expense', amount: withdrawal, approvalNo: approvalNo, kind: kind, industry: industry, classifyText: classifyText });
         }
         if (deposit > 0) {
-          // 계좌 입금 중 취소/환불 표기가 있으면 취소로 취급해 원거래와 상쇄한다.
-          var depositType = CANCEL_PATTERN.test(merchant) || isCancelKind ? 'cancel' : 'income';
-          raw.push({ source: source, date: date, merchant: merchant, type: depositType, amount: deposit, approvalNo: approvalNo, kind: kind });
+          // 계좌 입금은 기본 수입이다. 적요/메모에 환불·취소 단어가 있어도
+          // 승인번호 같은 짝지을 근거가 있을 때만 취소로 취급한다.
+          var depositType = approvalNo && (CANCEL_PATTERN.test(classifyText) || isCancelKind) ? 'cancel' : 'income';
+          raw.push({ source: source, date: date, merchant: merchant, type: depositType, amount: deposit, approvalNo: approvalNo, kind: kind, industry: industry, classifyText: classifyText });
         }
         if (withdrawal === 0 && deposit === 0) skipped++;
       } else if (mapping.amount != null) {
         var amount = parseAmount(row[mapping.amount]);
         if (amount === 0) { skipped++; continue; }
         var type;
-        if (isCancelKind || CANCEL_PATTERN.test(merchant) && source === 'card') {
+        if (isCancelKind || CANCEL_PATTERN.test(classifyText) && source === 'card') {
           type = 'cancel';
         } else if (amount < 0) {
           // 카드 파일의 음수 금액은 취소, 계좌 파일의 음수 금액은 출금으로 본다.
@@ -343,7 +408,7 @@
         } else {
           type = 'expense';
         }
-        raw.push({ source: source, date: date, merchant: merchant, type: type, amount: Math.abs(amount), approvalNo: approvalNo, kind: kind });
+        raw.push({ source: source, date: date, merchant: merchant, type: type, amount: Math.abs(amount), approvalNo: approvalNo, kind: kind, industry: industry, classifyText: classifyText });
       } else {
         skipped++;
       }
@@ -359,21 +424,82 @@
     };
   }
 
+  var GENERIC_MERCHANTS = [
+    '체크카드', '전자금융', '자동이체', '타행이체', '당행이체', '이체', '출금', '입금',
+    '카드결제', '신용카드', '체크', 'cms', '지로', '대체', '현금', 'atm', 'cd기'
+  ].map(normalizeMerchant);
+
+  function isGenericMerchant(merchant) {
+    var norm = normalizeMerchant(merchant);
+    return !norm || GENERIC_MERCHANTS.indexOf(norm) !== -1 || /^[0-9]+$/.test(norm);
+  }
+
+  function isSpecificMerchant(merchant) {
+    return !isGenericMerchant(merchant) && normalizeMerchant(merchant).length >= 2;
+  }
+
   function mergeTransactions(existing, incoming) {
+    var merged = (existing || []).slice();
     var seen = {};
-    (existing || []).forEach(function (tx) { seen[tx.fingerprint] = true; });
+    merged.forEach(function (tx) { seen[tx.fingerprint] = true; });
     var added = [];
     var duplicates = 0;
+    var updatedCount = 0;
+    var consumedIds = {};
+
     (incoming || []).forEach(function (tx) {
       if (seen[tx.fingerprint]) { duplicates++; return; }
+
+      // 같은 거래인데 한쪽 가맹점만 적요성 코드인 경우:
+      // 새 파일이 구체적이면 기존 거래를 교체하고, 반대면 중복으로 본다.
+      // 초기화 없이 파일만 다시 넣어도 표시·분류가 고쳐지게 하기 위함이다.
+      var candidate = null;
+      for (var i = 0; i < merged.length; i++) {
+        var old = merged[i];
+        if (consumedIds[old.id]) continue;
+        if (old.source !== tx.source || old.date !== tx.date || old.type !== tx.type || old.amount !== tx.amount) continue;
+        if (old.approvalNo && tx.approvalNo && old.approvalNo !== tx.approvalNo) continue;
+        var oldGeneric = isGenericMerchant(old.merchant);
+        var newGeneric = isGenericMerchant(tx.merchant);
+        if (oldGeneric === newGeneric) continue;
+        candidate = { index: i, old: old, oldGeneric: oldGeneric };
+        break;
+      }
+
+      if (candidate && candidate.oldGeneric && isSpecificMerchant(tx.merchant)) {
+        var replaced = Object.assign({}, candidate.old, {
+          merchant: tx.merchant,
+          approvalNo: tx.approvalNo || candidate.old.approvalNo || '',
+          kind: tx.kind || candidate.old.kind || '',
+          industry: tx.industry || candidate.old.industry || '',
+          classifyText: tx.classifyText || candidate.old.classifyText || '',
+          fingerprint: tx.fingerprint,
+          id: tx.id
+        });
+        merged[candidate.index] = replaced;
+        consumedIds[replaced.id] = true;
+        seen[tx.fingerprint] = true;
+        updatedCount++;
+        duplicates++;
+        return;
+      }
+      if (candidate && !candidate.oldGeneric) {
+        consumedIds[candidate.old.id] = true;
+        duplicates++;
+        return;
+      }
+
       seen[tx.fingerprint] = true;
       added.push(tx);
+      merged.push(tx);
     });
+
     return {
-      merged: (existing || []).concat(added),
+      merged: merged,
       added: added,
       addedCount: added.length,
-      duplicateCount: duplicates
+      duplicateCount: duplicates,
+      updatedCount: updatedCount
     };
   }
 
@@ -392,8 +518,7 @@
     /본인\s*계좌/,
     /내\s*통장/,
     /자금\s*이동/,
-    /계좌\s*간\s*이체/,
-    /오픈뱅킹.*이체/
+    /계좌\s*간\s*이체/
   ];
 
   function matchesAny(patterns, text) {
@@ -439,7 +564,9 @@
         amount: tx.amount,
         approvalNo: tx.approvalNo || '',
         kind: tx.kind || '',
-        category: tx.type === 'income' ? '수입' : classifyMerchant(tx.merchant, userRules),
+        industry: tx.industry || '',
+        classifyText: tx.classifyText || '',
+        category: tx.type === 'income' ? '수입' : classifyTransaction(tx, userRules),
         excluded: null,
         remaining: tx.type === 'expense' ? tx.amount : 0,
         cancelledAmount: 0,
@@ -462,13 +589,16 @@
       }
     });
 
-    // 2-1) 같은 날 같은 금액의 계좌 입금+출금 쌍이고 양쪽 모두 이체 표기면 본인 이동으로 제외
+    // 2-1) 같은 날 같은 금액의 계좌 입금+출금 쌍이고 양쪽 모두
+    //      본인 이체 표기가 명확할 때만 본인 이동으로 제외한다.
+    //      (급여 입금의 적요에 '이체'가 있어도 제외하지 않기 위함)
     var bankExpenses = items.filter(function (i) { return i.source === 'bank' && i.type === 'expense' && !i.excluded; });
     items.forEach(function (income) {
       if (income.source !== 'bank' || income.type !== 'income' || income.excluded) return;
-      if (!/이체/.test(income.merchant)) return;
+      if (!matchesAny(SELF_TRANSFER_PATTERNS, income.merchant)) return;
       var pair = bankExpenses.filter(function (e) {
-        return !e.excluded && e.amount === income.amount && e.date === income.date && /이체/.test(e.merchant);
+        return !e.excluded && e.amount === income.amount && e.date === income.date
+          && matchesAny(SELF_TRANSFER_PATTERNS, e.merchant);
       })[0];
       if (pair) {
         income.excluded = '본인 이체';
@@ -645,7 +775,7 @@
       // 2026-12
       { source: 'bank', date: '2026-12-25', merchant: '급여', type: 'income', amount: 2800000 },
       { source: 'bank', date: '2026-12-05', merchant: '월세', type: 'expense', amount: 550000 },
-      { source: 'bank', date: '2026-12-14', merchant: 'KB국민카드 결제대금', type: 'expense', amount: 412300 },
+      { source: 'bank', date: '2026-12-14', merchant: '카드 결제대금', type: 'expense', amount: 412300 },
       { source: 'bank', date: '2026-12-03', merchant: '내계좌이체', type: 'expense', amount: 200000 },
       { source: 'card', date: '2026-12-10', merchant: '넷플릭스', type: 'expense', amount: 13500 },
       { source: 'card', date: '2026-12-02', merchant: '쿠팡', type: 'expense', amount: 45900, approvalNo: '10020030' },
@@ -680,6 +810,8 @@
     monthOf: monthOf,
     prevMonth: prevMonth,
     classifyMerchant: classifyMerchant,
+    classifyTransaction: classifyTransaction,
+    isGenericMerchant: isGenericMerchant,
     decodeTextBuffer: decodeTextBuffer,
     parseCSV: parseCSV,
     findHeaderRow: findHeaderRow,
