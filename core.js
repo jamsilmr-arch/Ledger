@@ -551,6 +551,12 @@
   function analyze(transactions, options) {
     options = options || {};
     var userRules = options.rules || {};
+    // 사용자가 '본인 이체'로 지정한 입금 상대방 목록 (정규화된 이름 배열 또는 객체)
+    var excludeIncomeFrom = {};
+    var excludeList = Array.isArray(options.excludeIncomeFrom)
+      ? options.excludeIncomeFrom
+      : Object.keys(options.excludeIncomeFrom || {});
+    excludeList.forEach(function (name) { excludeIncomeFrom[normalizeMerchant(name)] = true; });
 
     var items = (transactions || []).map(function (tx) {
       return {
@@ -568,11 +574,21 @@
         classifyText: tx.classifyText || '',
         category: tx.type === 'income' ? '수입' : classifyTransaction(tx, userRules),
         excluded: null,
+        excludedByUser: false,
         remaining: tx.type === 'expense' ? tx.amount : 0,
         cancelledAmount: 0,
         allocations: [],
         unmatched: 0
       };
+    });
+
+    // 0) 사용자가 지정한 본인 이체 입금 제외 (월급 계좌에서 옮겨온 돈 등).
+    //    같은 상대방의 입금은 전부 수입에서 빼고, 지출은 건드리지 않는다.
+    items.forEach(function (item) {
+      if (item.type === 'income' && excludeIncomeFrom[normalizeMerchant(item.merchant)]) {
+        item.excluded = '본인 이체';
+        item.excludedByUser = true;
+      }
     });
 
     // 1) 카드대금 출금 제외 (카드 파일에서 이미 지출로 셈)
@@ -695,8 +711,11 @@
     return items;
   }
 
-  function summarizeMonth(items, month) {
-    var income = 0, expense = 0, expenseCount = 0, incomeCount = 0;
+  function summarizeMonth(items, month, options) {
+    options = options || {};
+    // 월급 직접 설정: 파일에 없는 월급을 매달 수입에 자동 가산한다. 0/미입력이면 적용 안 함.
+    var salary = Math.max(0, Math.round(options.salary || 0));
+    var income = salary, expense = 0, expenseCount = 0, incomeCount = 0;
     var byCategory = {};
     items.forEach(function (item) {
       if (item.excluded || item.month !== month) return;
@@ -717,6 +736,7 @@
     return {
       month: month,
       income: income,
+      salary: salary,
       expense: expense,
       balance: income - expense,
       savingsRate: income > 0 ? (income - expense) / income : null,

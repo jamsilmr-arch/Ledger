@@ -18,11 +18,13 @@
         return {
           transactions: parsed.transactions || [],
           rules: parsed.rules || {},
-          budget: parsed.budget || 0
+          budget: parsed.budget || 0,
+          salary: parsed.salary || 0,
+          excludeIncomeFrom: parsed.excludeIncomeFrom || {}
         };
       }
     } catch (e) { /* 손상된 저장값은 무시 */ }
-    return { transactions: [], rules: {}, budget: 0 };
+    return { transactions: [], rules: {}, budget: 0, salary: 0, excludeIncomeFrom: {} };
   }
 
   function save() {
@@ -40,7 +42,7 @@
   }
 
   function analyzed() {
-    return core.analyze(state.transactions, { rules: state.rules });
+    return core.analyze(state.transactions, { rules: state.rules, excludeIncomeFrom: state.excludeIncomeFrom });
   }
 
   function ensureMonth(items) {
@@ -99,14 +101,16 @@
       return '<div class="empty"><div class="big">아직 거래가 없습니다</div>' +
         '가져오기 탭에서 계좌·카드 엑셀 파일을 선택하면<br>자동으로 계산해 보여드립니다.</div>';
     }
-    var summary = core.summarizeMonth(items, currentMonth);
-    var prev = core.summarizeMonth(items, core.prevMonth(currentMonth));
+    var summary = core.summarizeMonth(items, currentMonth, { salary: state.salary });
+    var prev = core.summarizeMonth(items, core.prevMonth(currentMonth), { salary: state.salary });
     var diff = summary.expense - prev.expense;
     var diffText = prev.expense === 0
       ? '전월 데이터가 없습니다.'
       : '전월 지출보다 ' + (diff >= 0 ? '+' : '') + won(diff);
     var savings = summary.savingsRate == null ? '-' : Math.round(summary.savingsRate * 100) + '%';
 
+    var salaryHtml = state.salary > 0
+      ? '<div class="sub">수입에 설정한 월급 ' + won(state.salary) + ' 포함</div>' : '';
     var budgetHtml = '';
     if (state.budget > 0) {
       var left = state.budget - summary.expense;
@@ -146,23 +150,28 @@
       '<div class="stat"><span>수입</span><b class="pos">' + won(summary.income) + '</b></div>' +
       '<div class="stat"><span>잔액</span><b>' + won(summary.balance) + '</b></div>' +
       '<div class="stat"><span>저축률</span><b>' + savings + '</b></div>' +
-      '</div>' + budgetHtml + '</section>' +
+      '</div>' + salaryHtml + budgetHtml + '</section>' +
       '<section class="card"><h2>카테고리별 지출</h2>' +
       '<p class="section-note">어디에 썼는지 자동으로 나눈 결과입니다.</p>' +
       categoryHtml + '</section>' +
       fixedHtml +
-      '<details class="card budget-card"><summary>월 총예산 설정</summary>' +
+      '<details class="card budget-card"><summary>월급·예산 설정</summary>' +
+      '<label class="field-label" for="salary-input">월급 (한 번 입력하면 매달 수입에 자동 반영)</label>' +
+      '<input type="number" id="salary-input" inputmode="numeric" placeholder="예: 2500000" value="' + (state.salary || '') + '">' +
+      '<label class="field-label" for="budget-input">월 총예산</label>' +
       '<input type="number" id="budget-input" inputmode="numeric" placeholder="예: 1500000" value="' + (state.budget || '') + '">' +
-      '<button class="btn secondary" id="budget-save">예산 저장</button></details>';
+      '<button class="btn secondary" id="settings-save">저장</button></details>';
   }
 
   function bindHome() {
     bindMonthStepper();
-    var btn = document.getElementById('budget-save');
+    var btn = document.getElementById('settings-save');
     if (btn) {
       btn.addEventListener('click', function () {
-        var value = parseInt(document.getElementById('budget-input').value, 10);
-        state.budget = isNaN(value) || value < 0 ? 0 : value;
+        var budget = parseInt(document.getElementById('budget-input').value, 10);
+        var salary = parseInt(document.getElementById('salary-input').value, 10);
+        state.budget = isNaN(budget) || budget < 0 ? 0 : budget;
+        state.salary = isNaN(salary) || salary < 0 ? 0 : salary;
         save();
         render();
       });
@@ -248,10 +257,18 @@
         else if (item.type === 'cancel') { amountText = '취소 ' + won(item.amount); amountClass = 'cancel'; }
         else { amountText = '-' + won(item.remaining); }
 
+        var toggleHtml = '';
+        if (item.type === 'income' && (!item.excluded || item.excludedByUser)) {
+          toggleHtml = '<button class="toggle-btn' + (item.excludedByUser ? ' on' : '') +
+            '" data-merchant="' + esc(item.merchant) + '">' +
+            (item.excludedByUser ? '본인 이체 제외 해제' : '본인 이체로 제외') + '</button>';
+        }
+
         return '<div class="tx-row"><div class="tx-main">' +
           '<div class="tx-merchant">' + esc(item.merchant) + badges + '</div>' +
           '<div class="tx-meta">' + esc(item.date) + ' · ' + (item.source === 'card' ? '카드' : '계좌') +
-          (item.type !== 'income' ? ' · ' + esc(item.category) : '') + '</div></div>' +
+          (item.type !== 'income' ? ' · ' + esc(item.category) : '') + '</div>' +
+          toggleHtml + '</div>' +
           '<div class="tx-amount ' + amountClass + '">' + amountText + '</div></div>';
       }).join('') + '</section>';
     }
@@ -268,6 +285,15 @@
       });
     });
     bindCategorySelects('.group-cat');
+    document.querySelectorAll('.toggle-btn').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var key = core.normalizeMerchant(btn.dataset.merchant);
+        if (state.excludeIncomeFrom[key]) delete state.excludeIncomeFrom[key];
+        else state.excludeIncomeFrom[key] = true;
+        save();
+        render();
+      });
+    });
   }
 
   // ---------- 가져오기 ----------
@@ -289,7 +315,7 @@
       '<section class="card"><h2>파일 받는 방법</h2><div class="sub guide">' +
       '계좌: 주거래 은행 PC 인터넷뱅킹 → 조회 → 거래내역조회 → 엑셀 저장<br>' +
       '카드: 카드사 홈페이지 → 이용내역 → 엑셀 저장<br>' +
-      '월급 계좌가 따로 있으면 그 파일도 같이 넣으세요. 계좌끼리 옮긴 돈은 자동으로 상쇄됩니다.<br>' +
+      '월급 계좌가 따로 있으면 그 파일을 같이 넣어도 되고, 귀찮으면 홈에서 월급만 설정하면 됩니다.<br>' +
       '모바일 앱은 PDF만 주는 경우가 많아 PC를 권장합니다.<br>' +
       'PDF 증명서가 아니라 엑셀/CSV 파일이어야 합니다.</div></section>' +
       '<button class="text-btn danger" id="reset-button">전체 초기화</button>';
@@ -402,7 +428,7 @@
 
     document.getElementById('reset-button').addEventListener('click', function () {
       if (!confirm('모든 거래와 규칙을 삭제할까요?')) return;
-      state = { transactions: [], rules: {}, budget: 0 };
+      state = { transactions: [], rules: {}, budget: 0, salary: 0, excludeIncomeFrom: {} };
       save();
       currentMonth = null;
       importMessage = { ok: true, html: '초기화했습니다.' };
@@ -430,7 +456,7 @@
   });
 
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('sw.js?v=2').catch(function () { /* 오프라인 캐시는 선택 기능 */ });
+    navigator.serviceWorker.register('sw.js?v=3').catch(function () { /* 오프라인 캐시는 선택 기능 */ });
   }
 
   render();

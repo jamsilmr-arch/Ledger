@@ -342,3 +342,39 @@ test('월급 계좌에서 생활비 계좌로 옮긴 돈은 양쪽 모두 본인
   assert.equal(summary.income, 2800000);
   assert.equal(summary.expense, 550000);
 });
+
+test('월급 직접 설정: 매달 수입에 가산되어 잔액·저축률에 반영된다', () => {
+  const items = core.analyze(tx([
+    { source: 'bank', date: '2026-12-05', merchant: '월세', type: 'expense', amount: 550000 },
+    { source: 'bank', date: '2026-12-10', merchant: '이자', type: 'income', amount: 10000 }
+  ]));
+  const withSalary = core.summarizeMonth(items, '2026-12', { salary: 2500000 });
+  assert.equal(withSalary.income, 2510000);
+  assert.equal(withSalary.salary, 2500000);
+  assert.equal(withSalary.balance, 2510000 - 550000);
+  assert.ok(Math.abs(withSalary.savingsRate - (2510000 - 550000) / 2510000) < 1e-9);
+  const noSalary = core.summarizeMonth(items, '2026-12');
+  assert.equal(noSalary.income, 10000);
+  assert.equal(noSalary.salary, 0);
+  assert.equal(core.summarizeMonth(items, '2026-12', { salary: 0 }).income, 10000);
+});
+
+test('본인 이체 제외 상대방: 같은 상대방 입금은 전부 수입에서 빠진다', () => {
+  const items = core.analyze(tx([
+    { source: 'bank', date: '2026-12-01', merchant: '홍길동', classifyText: '전자금융 입금', type: 'income', amount: 1000000 },
+    { source: 'bank', date: '2026-12-15', merchant: '홍길동', classifyText: '전자금융 입금', type: 'income', amount: 300000 },
+    { source: 'bank', date: '2026-12-20', merchant: '친구', type: 'income', amount: 50000 },
+    { source: 'bank', date: '2026-12-21', merchant: '홍길동', type: 'expense', amount: 20000 }
+  ]), { excludeIncomeFrom: { [core.normalizeMerchant('홍길동')]: true } });
+  const summary = core.summarizeMonth(items, '2026-12', { salary: 2500000 });
+  assert.equal(summary.income, 2550000);
+  assert.equal(summary.expense, 20000);
+  const excluded = items.filter((i) => i.excludedByUser);
+  assert.equal(excluded.length, 2);
+  assert.ok(excluded.every((i) => i.excluded === '본인 이체'));
+  // 해제하면 다시 수입에 잡힌다
+  const restored = core.analyze(tx([
+    { source: 'bank', date: '2026-12-01', merchant: '홍길동', type: 'income', amount: 1000000 }
+  ]), { excludeIncomeFrom: {} });
+  assert.equal(restored[0].excluded, null);
+});

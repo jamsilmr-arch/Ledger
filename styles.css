@@ -152,3 +152,10 @@ details.budget-card[open] summary { margin-bottom: 12px; color: var(--text); }
   padding: 17px 0 15px; font-size: 14px; font-weight: 700; cursor: pointer;
 }
 .nav-btn.active { color: var(--red); }
+
+.toggle-btn {
+  margin-top: 7px; padding: 6px 10px; border-radius: 99px;
+  background: var(--card2); border: 1px solid var(--line);
+  color: var(--muted); font-size: 12px; font-weight: 700; cursor: pointer;
+}
+.toggle-btn.on { color: var(--amber); border-color: #5a4300; }
