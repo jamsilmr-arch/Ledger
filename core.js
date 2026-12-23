@@ -231,13 +231,15 @@
   var HEADER_KEYWORDS = {
     date: ['거래일자', '이용일자', '승인일자', '거래일시', '이용일시', '승인일시', '거래일', '이용일', '승인일', '날짜', '일자', 'date'],
     merchant: MERCHANT_PRIORITY,
-    industry: ['가맹점업종', '업종명', '업종', '가맹점종류'],
+    industry: ['가맹점정보', '가맹점업종', '업종명', '업종', '가맹점종류'],
     memo: ['송금메모', '기재내용', '거래내용', '적요', '거래메모', '메모', '비고', '상세내용'],
     withdrawal: ['출금액', '출금', '지급액', '지급', '찾으신금액', '인출액'],
     deposit: ['입금액', '입금', '맡기신금액', '수입액'],
-    amount: ['이용금액', '승인금액', '거래금액', '결제금액', '사용금액', '금액', '합계금액'],
+    // 국내(원화) 금액을 해외(외화) 금액보다 우선한다.
+    amount: ['국내이용금액', '국내금액', '이용금액', '승인금액', '거래금액', '결제금액', '사용금액', '금액', '합계금액'],
     approvalNo: ['승인번호', '승인no', '승인num'],
-    kind: ['거래구분', '구분', '취소여부', '매출구분', '승인구분', '거래종류', '입출금구분'],
+    // 카드 취소는 '상태' 열 표기로 판정한다. '결제방법'(일시불/할부)은 kind가 아니다.
+    kind: ['상태', '거래구분', '구분', '취소여부', '매출구분', '승인구분', '거래종류', '입출금구분'],
     balance: ['잔액', '거래후잔액', '남은금액'],
     cardNo: ['카드번호', '카드no', '이용카드']
   };
@@ -269,16 +271,26 @@
     return bestScore >= 5 ? best : -1;
   }
 
+  // 가맹점/텍스트 폴백으로 쓰면 안 되는 열 (고객명·카드명은 가맹점이 아니고,
+  // 가맹점정보는 업종 분류용으로만 쓴다)
+  var NON_MERCHANT_HEADERS = ['이용고객명', '고객명', '이용카드명', '카드명', '가맹점정보'];
+  function isNonMerchantHeader(normCell) {
+    return NON_MERCHANT_HEADERS.some(function (h) {
+      return normCell.indexOf(normalizeText(h)) !== -1;
+    });
+  }
+
   function mapColumns(headerCells) {
     var normCells = headerCells.map(function (c) { return normalizeText(c); });
     var mapping = {};
     var used = {};
 
-    function findByKeywords(keywords, exactOnly) {
+    function findByKeywords(keywords, exactOnly, skipCell) {
       var normKeywords = keywords.map(normalizeText);
       for (var k = 0; k < normKeywords.length; k++) {
         for (var i = 0; i < normCells.length; i++) {
           if (used[i] || !normCells[i]) continue;
+          if (skipCell && skipCell(normCells[i])) continue;
           var match = exactOnly
             ? normCells[i] === normKeywords[k]
             : normCells[i].indexOf(normKeywords[k]) !== -1;
@@ -290,14 +302,18 @@
 
     // 가맹점은 열 순서가 아니라 키워드 우선순위로 고른다.
     // (적요 열이 앞에 있어도 보낸분/받는분·이용하신곳을 먼저 잡는다)
-    var merchantIdx = findByKeywords(MERCHANT_PRIORITY, true);
-    if (merchantIdx === -1) merchantIdx = findByKeywords(MERCHANT_PRIORITY, false);
+    var merchantIdx = findByKeywords(MERCHANT_PRIORITY, true, isNonMerchantHeader);
+    if (merchantIdx === -1) merchantIdx = findByKeywords(MERCHANT_PRIORITY, false, isNonMerchantHeader);
     if (merchantIdx !== -1) { mapping.merchant = merchantIdx; used[merchantIdx] = true; }
 
     var order = ['approvalNo', 'date', 'withdrawal', 'deposit', 'amount', 'industry', 'memo', 'kind', 'balance', 'cardNo'];
     order.forEach(function (key) {
-      var idx = findByKeywords(HEADER_KEYWORDS[key], true);
-      if (idx === -1) idx = findByKeywords(HEADER_KEYWORDS[key], false);
+      // 해외(외화) 금액 열은 원화 금액으로 쓰지 않는다.
+      var skipCell = key === 'amount'
+        ? function (cell) { return cell.indexOf('해외') !== -1; }
+        : null;
+      var idx = findByKeywords(HEADER_KEYWORDS[key], true, skipCell);
+      if (idx === -1) idx = findByKeywords(HEADER_KEYWORDS[key], false, skipCell);
       if (idx !== -1) { mapping[key] = idx; used[idx] = true; }
     });
     return mapping;
@@ -325,6 +341,7 @@
         var normKw = normalizeText(kw);
         for (var i = 0; i < normCells.length; i++) {
           if (!normCells[i] || indexes.indexOf(i) !== -1) continue;
+          if (isNonMerchantHeader(normCells[i])) continue;
           var match = exactOnly ? normCells[i] === normKw : normCells[i].indexOf(normKw) !== -1;
           if (match) { indexes.push(i); break; }
         }

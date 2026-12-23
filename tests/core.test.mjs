@@ -465,3 +465,64 @@ test('같은 계좌 거래가 내용 없음+적요 코드 쌍으로 중복되면
   ]));
   assert.equal(core.summarizeMonth(items, '2026-12').expense, 18000);
 });
+
+const KB_BANK_ROWS = [
+  ['조회기간', '2025.12.24 ~ 2026.12.23'],
+  ['계좌번호', '000000-00-000000', '총잔액', '', '0'],
+  ['예금종류', 'KB국민ONE통장', '출금가능금액', '', '0'],
+  [],
+  ['거래일시', '적요', '보낸분/받는분', '송금메모', '출금액', '입금액', '잔액', '거래점', '구분'],
+  ['2026-12-22 12:30', '체크카드', '', '', '12,500', '', '900,000', '잠실', '출금'],
+  ['2026-12-25 09:00', '급여', '회사명', '', '', '2,800,000', '3,700,000', '본점', '입금']
+];
+
+const KB_CARD_ROWS = [
+  ['카드이용내역'],
+  ['조회기간', '2025-12-23 ~ 2026-12-23'],
+  ['카드번호', '전체', '', '', '', '', '', '이용구분', '일시불/할부'],
+  ['정상/취소(건)', '국내', '0 / 0', '', '', '', '', '정상/취소(금액)', '국내', '0 / 0'],
+  ['해외', '0 / 0', '', '', '', '', '', '', '해외', '0.00 / 0.00'],
+  [],
+  ['이용일', '이용시간', '이용고객명', '이용카드명', '이용하신곳', '국내이용금액(원)', '해외이용금액($)', '결제방법', '가맹점정보', '할인금액', '적립(예상)포인트리', '상태', '결제예정일', '승인번호'],
+  ['2026-12-22', '12:30', '홍길동', 'KB체크카드', '스타벅스 잠실점', '12,500', '', '일시불', '커피전문점', '0', '10', '정상', '2027-01-14', 'A100'],
+  ['2026-12-20', '18:00', '홍길동', 'KB체크카드', '무신사', '30,000', '', '일시불', '의류', '0', '0', '취소', '2027-01-14', 'A200'],
+  ['2026-12-21', '10:00', '홍길동', 'KB체크카드', '해외상점', '', '25.50', '일시불', '쇼핑', '0', '0', '정상', '2027-01-14', 'A300']
+];
+
+test('KB 계좌 실제 열 구조: 안내 행을 건너뛰고 보낸분/받는분 빈 체크카드 행도 파싱한다', () => {
+  const result = core.rowsToTransactions(KB_BANK_ROWS);
+  assert.equal(result.source, 'bank');
+  assert.equal(result.headerIndex, 4);
+  assert.equal(result.transactions.length, 2);
+  assert.equal(result.transactions[0].type, 'expense');
+  assert.equal(result.transactions[0].merchant, '체크카드');
+  assert.equal(result.transactions[1].type, 'income');
+  assert.equal(result.transactions[1].merchant, '회사명');
+});
+
+test('KB 카드 실제 열 구조: 이용하신곳 가맹점, 상태 취소는 cancel, 해외 금액만 있는 행은 제외', () => {
+  const result = core.rowsToTransactions(KB_CARD_ROWS);
+  assert.equal(result.source, 'card');
+  assert.equal(result.headerIndex, 6);
+  assert.equal(result.transactions.length, 2);
+  const [expense, cancel] = result.transactions;
+  assert.equal(expense.merchant, '스타벅스 잠실점');
+  assert.equal(expense.type, 'expense');
+  assert.equal(expense.amount, 12500);
+  assert.equal(expense.approvalNo, 'A100');
+  assert.equal(expense.industry, '커피전문점');
+  assert.equal(cancel.type, 'cancel');
+  assert.equal(cancel.approvalNo, 'A200');
+  assert.ok(!result.transactions.some((t) => t.merchant === '홍길동' || t.merchant === 'KB체크카드'));
+});
+
+test('KB 계좌+카드 합본: 계좌 generic 중복은 제외되고 카드 가맹점 기준으로 분류된다', () => {
+  const bank = core.rowsToTransactions(KB_BANK_ROWS).transactions;
+  const card = core.rowsToTransactions(KB_CARD_ROWS).transactions;
+  const items = core.analyze(bank.concat(card));
+  const summary = core.summarizeMonth(items, '2026-12');
+  assert.equal(summary.income, 2800000);
+  assert.equal(summary.expense, 12500);
+  assert.equal(summary.categories[0].name, '카페');
+  assert.equal(summary.categories[0].amount, 12500);
+});
