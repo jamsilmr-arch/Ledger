@@ -250,3 +250,17 @@ label.field-label { display: block; color: var(--muted); font-size: 13px; font-w
 }
 .card .date-header:first-of-type { padding-top: 12px; }
 .tx-row .cat-dot, .group-row .cat-dot { align-self: center; }
+
+/* ---- v12: 미분류 키워드 분류 질문 ---- */
+.keyword-card { border-color: #5a4300; background: #171204; }
+.kw-question { font-size: 15px; font-weight: 700; line-height: 1.55; margin-bottom: 14px; }
+.kw-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.kw-chip {
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 10px 14px; border-radius: 99px;
+  background: var(--card2); border: 1px solid var(--line);
+  color: var(--text); font-size: 13px; font-weight: 700; cursor: pointer;
+  font-family: inherit; min-height: 42px;
+}
+.kw-chip:active { background: var(--red); border-color: var(--red); color: #fff; }
+.kw-dismiss { margin-top: 10px; }

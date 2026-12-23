@@ -19,6 +19,8 @@
         return {
           transactions: parsed.transactions || [],
           rules: parsed.rules || {},
+          keywordRules: parsed.keywordRules || {},
+          dismissedKeywords: parsed.dismissedKeywords || [],
           budget: parsed.budget || 0,
           salary: parsed.salary || 0,
           selfName: parsed.selfName || '',
@@ -26,7 +28,7 @@
         };
       }
     } catch (e) { /* 손상된 저장값은 무시 */ }
-    return { transactions: [], rules: {}, budget: 0, salary: 0, selfName: '', excludeIncomeFrom: {} };
+    return { transactions: [], rules: {}, keywordRules: {}, dismissedKeywords: [], budget: 0, salary: 0, selfName: '', excludeIncomeFrom: {} };
   }
 
   function save() {
@@ -44,7 +46,7 @@
   }
 
   function analyzed() {
-    return core.analyze(state.transactions, { rules: state.rules, selfName: state.selfName, excludeIncomeFrom: state.excludeIncomeFrom });
+    return core.analyze(state.transactions, { rules: state.rules, keywordRules: state.keywordRules, selfName: state.selfName, excludeIncomeFrom: state.excludeIncomeFrom });
   }
 
   function ensureMonth(items) {
@@ -373,6 +375,48 @@
     });
   }
 
+  // 자주 보이는 미분류 키워드를 알림 카드로 하나씩 묻는다.
+  function keywordQuestionHtml(items) {
+    var candidates = core.keywordCandidates(items, {
+      dismissed: state.dismissedKeywords,
+      keywordRules: state.keywordRules,
+      limit: 1
+    });
+    if (candidates.length === 0) return '';
+    var c = candidates[0];
+    var chips = core.CATEGORIES
+      .filter(function (cat) { return cat !== '미분류'; })
+      .map(function (cat) {
+        return '<button type="button" class="kw-chip" data-keyword="' + esc(c.keyword) +
+          '" data-category="' + esc(cat) + '">' + dotHtml(cat) + esc(cat) + '</button>';
+      }).join('');
+    return '<section class="card keyword-card" role="alert">' +
+      '<div class="kw-question">‘' + esc(c.keyword) + '’ 키워드가 자주 보여요 (' + c.count + '건). ' +
+      '어떤 카테고리로 자동 분류할까요?</div>' +
+      '<div class="kw-chips">' + chips + '</div>' +
+      '<button type="button" class="text-btn kw-dismiss" data-keyword="' + esc(c.keyword) + '">건너뛰기</button>' +
+      '</section>';
+  }
+
+  function bindKeywordQuestion() {
+    document.querySelectorAll('.kw-chip').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        state.keywordRules[btn.dataset.keyword] = btn.dataset.category;
+        save();
+        render();
+      });
+    });
+    document.querySelectorAll('.kw-dismiss').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        if (state.dismissedKeywords.indexOf(btn.dataset.keyword) === -1) {
+          state.dismissedKeywords.push(btn.dataset.keyword);
+        }
+        save();
+        render();
+      });
+    });
+  }
+
   function renderTransactions(items) {
     ensureMonth(items);
     var chips = '<div class="chip-row">' + FILTERS.map(function (f) {
@@ -384,12 +428,13 @@
       '<button type="button" class="search-clear' + (txSearch ? '' : ' hidden') +
       '" id="tx-search-clear" aria-label="검색 지우기">✕</button>' +
       '</div>';
-    return monthStepperHtml() + searchHtml + chips +
+    return monthStepperHtml() + keywordQuestionHtml(items) + searchHtml + chips +
       '<div id="tx-list">' + txListHtml(items) + '</div>';
   }
 
   function bindTransactions(items) {
     bindMonthStepper();
+    bindKeywordQuestion();
     document.querySelectorAll('.chip').forEach(function (chip) {
       chip.addEventListener('click', function () {
         txFilter = chip.dataset.filter;
@@ -487,7 +532,7 @@
       }
       html += '.';
     }
-    core.monthlyChangeNotices(before, state.transactions, { rules: state.rules }).forEach(function (notice) {
+    core.monthlyChangeNotices(before, state.transactions, { rules: state.rules, keywordRules: state.keywordRules }).forEach(function (notice) {
       html += '<br>' + esc(notice.message);
     });
     var unmatched = analyzed().filter(function (i) { return i.type === 'cancel' && i.unmatched > 0; });
@@ -557,7 +602,7 @@
 
     document.getElementById('reset-button').addEventListener('click', function () {
       if (!confirm('모든 거래와 규칙을 삭제할까요?')) return;
-      state = { transactions: [], rules: {}, budget: 0, salary: 0, selfName: '', excludeIncomeFrom: {} };
+      state = { transactions: [], rules: {}, keywordRules: {}, dismissedKeywords: [], budget: 0, salary: 0, selfName: '', excludeIncomeFrom: {} };
       save();
       currentMonth = null;
       importMessage = { ok: true, html: '초기화했습니다.' };
@@ -614,7 +659,7 @@
   });
 
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('sw.js?v=11').catch(function () { /* 오프라인 캐시는 선택 기능 */ });
+    navigator.serviceWorker.register('sw.js?v=12').catch(function () { /* 오프라인 캐시는 선택 기능 */ });
   }
 
   render();

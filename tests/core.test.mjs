@@ -681,3 +681,65 @@ test('계좌이체 사람 이름은 여가가 아니라 기타로 분류된다',
   // 규칙에 걸리는 계좌 거래는 기존 카테고리 유지
   assert.equal(core.classifyTransaction(tx('교보문고', 'bank')), '여가');
 });
+
+test('미분류 키워드 후보: 빈도 2건 이상, 제외 토큰은 빼고 빈도순', () => {
+  const items = core.analyze(tx([
+    { source: 'card', date: '2026-12-01', merchant: '논현동 빨간떡볶이', type: 'expense', amount: 12000 },
+    { source: 'card', date: '2026-12-03', merchant: '신사동 매운떡볶이', type: 'expense', amount: 11000 },
+    { source: 'card', date: '2026-12-05', merchant: '주식회사 행복상회 잠실점', type: 'expense', amount: 9000 },
+    { source: 'card', date: '2026-12-06', merchant: '행복상회 (강남점) 2호점', type: 'expense', amount: 8000 },
+    { source: 'card', date: '2026-12-07', merchant: '한번만나오는가게', type: 'expense', amount: 7000 }
+  ]));
+  // 떡볶이는 기본 규칙으로 식비 분류되므로, 규칙 없는 키워드로 후보를 확인한다
+  const candidates = core.keywordCandidates(items, {});
+  const keywords = candidates.map((c) => c.keyword);
+  assert.ok(keywords.includes('행복상회'), keywords.join(','));
+  assert.ok(!keywords.includes('주식회사'));
+  assert.ok(!keywords.includes('잠실'));
+  assert.ok(!keywords.includes('한번만나오는가게'));
+  const happy = candidates.find((c) => c.keyword === '행복상회');
+  assert.equal(happy.count, 2);
+  assert.equal(happy.merchantCount, 2);
+});
+
+test('키워드 후보 토큰화: 괄호·숫자·지점 접미사·지역 토큰 제외', () => {
+  assert.deepEqual(core.tokenizeMerchantKeywords('주식회사 행복상회 (잠실점)'), ['행복상회']);
+  assert.deepEqual(core.tokenizeMerchantKeywords('논현동 빨간떡볶이 2호점'), ['빨간떡볶이']);
+  assert.deepEqual(core.tokenizeMerchantKeywords('가게 123'), ['가게']);
+  assert.deepEqual(core.tokenizeMerchantKeywords('서울 강남지점'), []);
+});
+
+test('키워드 규칙 우선순위: 가맹점 정확 규칙 > 키워드 규칙 > 기본 규칙', () => {
+  const keywordRules = { '행복': '여가', '스타벅스': '쇼핑' };
+  // 키워드 규칙이 기본 규칙(카페)보다 우선
+  assert.equal(core.classifyMerchant('스타벅스 잠실점', {}, '', keywordRules), '쇼핑');
+  // 가맹점 정확 규칙이 키워드 규칙보다 우선
+  const exact = {};
+  exact[core.normalizeMerchant('스타벅스 잠실점')] = '식비';
+  assert.equal(core.classifyMerchant('스타벅스 잠실점', exact, '', keywordRules), '식비');
+  // 키워드 포함 가맹점 자동 분류 (analyze 경유)
+  const items = core.analyze(tx([
+    { source: 'card', date: '2026-12-01', merchant: '행복상회 본점', type: 'expense', amount: 9000 },
+    { source: 'card', date: '2026-12-02', merchant: '행복마트', type: 'expense', amount: 8000 }
+  ]), { keywordRules });
+  assert.equal(items[0].category, '여가');
+  assert.equal(items[1].category, '여가');
+  // 긴 키워드가 먼저 적용된다
+  assert.equal(core.matchKeywordRules('행복상회', { '행복': '여가', '행복상회': '쇼핑' }), '쇼핑');
+});
+
+test('건너뛴 키워드와 이미 규칙 있는 키워드는 후보에서 제외된다', () => {
+  const items = core.analyze(tx([
+    { source: 'card', date: '2026-12-01', merchant: '행복상회', type: 'expense', amount: 9000 },
+    { source: 'card', date: '2026-12-02', merchant: '행복상회', type: 'expense', amount: 8000 },
+    { source: 'card', date: '2026-12-03', merchant: '즐거운상회', type: 'expense', amount: 7000 },
+    { source: 'card', date: '2026-12-04', merchant: '즐거운상회', type: 'expense', amount: 6000 }
+  ]));
+  const all = core.keywordCandidates(items, {}).map((c) => c.keyword);
+  assert.ok(all.includes('행복상회') && all.includes('즐거운상회'));
+  const afterDismiss = core.keywordCandidates(items, { dismissed: ['행복상회'] }).map((c) => c.keyword);
+  assert.ok(!afterDismiss.includes('행복상회'));
+  assert.ok(afterDismiss.includes('즐거운상회'));
+  const afterRule = core.keywordCandidates(items, { keywordRules: { '즐거운상회': '쇼핑' } }).map((c) => c.keyword);
+  assert.ok(!afterRule.includes('즐거운상회'));
+});

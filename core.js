@@ -155,9 +155,113 @@
     ['여가', ['만화카페', '코인노래', '노래연습장', '방탈출', '보드게임']]
   ];
 
-  function classifyMerchant(merchant, userRules, extraText) {
+  // ---------- 미분류 키워드 질문 ----------
+  // 자주 보이는 미분류 키워드를 사용자에게 물어 카테고리를 정하게 한다.
+  // 우선순위: 가맹점 정확 규칙 > 사용자 키워드 규칙 > 기본 키워드 규칙.
+
+  var KEYWORD_STOP_TOKENS = [
+    '주식회사', '유한회사', '지점', '본점', '직영점', '가맹점', '매장', '스토어', '호점',
+    '온라인', '오프라인', '결제', '카드', '은행', '서비스', '코리아', '한국',
+    // 지역명 (지점 위치 표기라 분류 단서가 아니다)
+    '서울', '부산', '대구', '인천', '광주', '대전', '울산', '세종', '경기', '강원',
+    '충북', '충남', '전북', '전남', '경북', '경남', '제주',
+    '잠실', '논현', '강남', '서초', '송파', '마포', '용산', '성동', '광진',
+    '동대문', '중랑', '성북', '강북', '도봉', '노원', '은평', '서대문', '양천',
+    '강서', '구로', '금천', '영등포', '동작', '관악', '종로', '중구', '신논현',
+    '홍대', '합정', '연남', '성수', '건대', '왕십리', '신촌', '이태원', '한남',
+    '압구정', '청담', '삼성', '역삼', '선릉', '교대', '방배', '사당', '신림',
+    '목동', '여의도', '구월', '부평', '송도', '분당', '판교', '수원', '일산',
+    '해운대', '서면', '광안리', '전주', '청주', '천안', '포항', '창원', '김해'
+  ];
+
+  // 가맹점명에서 키워드 후보 토큰을 뽑는다.
+  // 괄호 내용·숫자·지점 접미사를 제거하고 공백/구분자로 나눈다.
+  function tokenizeMerchantKeywords(merchant) {
+    var raw = String(merchant == null ? '' : merchant)
+      .replace(/\([^)]*\)/g, ' ')
+      .replace(/\[[^\]]*\]/g, ' ')
+      .replace(/주식회사|유한회사/g, ' ');
+    var tokens = [];
+    raw.split(/[\s\-_·.,/\\|&+]+/).forEach(function (part) {
+      var token = part.replace(/[0-9]/g, '').replace(/[^가-힣a-zA-Z]/g, '').trim();
+      // 지점 접미사 제거: '무지개점' -> '무지개', '강남지점' -> '강남'
+      if (/지점$/.test(token) && token.length > 3) token = token.slice(0, -2);
+      else if (/점$/.test(token) && token.length > 2) token = token.slice(0, -1);
+      if (token.length < 2) return;
+      if (KEYWORD_STOP_TOKENS.indexOf(token) !== -1) return;
+      // 동/구/시/군/읍/면/리 로 끝나는 짧은 토큰은 지역 표기로 본다.
+      if (/[동구시군읍면리]$/.test(token) && token.length <= 4) return;
+      if (tokens.indexOf(token) === -1) tokens.push(token);
+    });
+    return tokens;
+  }
+
+  // 사용자 키워드 규칙 적용: 키워드를 포함하는 가맹점을 해당 카테고리로.
+  // 긴 키워드(더 구체적)부터 검사한다.
+  function matchKeywordRules(merchant, keywordRules) {
+    if (!keywordRules) return null;
+    var norm = normalizeMerchant(merchant);
+    if (!norm) return null;
+    var keywords = Object.keys(keywordRules)
+      .filter(function (k) {
+        return k && CATEGORIES.indexOf(keywordRules[k]) !== -1 && keywordRules[k] !== '미분류';
+      })
+      .sort(function (a, b) { return normalizeText(b).length - normalizeText(a).length; });
+    for (var i = 0; i < keywords.length; i++) {
+      if (norm.indexOf(normalizeText(keywords[i])) !== -1) return keywordRules[keywords[i]];
+    }
+    return null;
+  }
+
+  // 미분류 거래에서 자주 등장하는 키워드 후보를 빈도순으로 반환한다.
+  // items: analyze() 결과. options: { dismissed: [], keywordRules: {}, limit: n }
+  function keywordCandidates(items, options) {
+    options = options || {};
+    var dismissed = {};
+    (options.dismissed || []).forEach(function (k) { dismissed[normalizeText(k)] = true; });
+    var existing = {};
+    Object.keys(options.keywordRules || {}).forEach(function (k) { existing[normalizeText(k)] = true; });
+
+    var stats = {};
+    (items || []).forEach(function (item) {
+      if (item.type !== 'expense' || item.excluded) return;
+      if (item.category !== '미분류') return;
+      if (item.remaining != null && item.remaining <= 0) return;
+      tokenizeMerchantKeywords(item.merchant).forEach(function (token) {
+        var key = normalizeText(token);
+        if (dismissed[key] || existing[key]) return;
+        if (!stats[key]) {
+          stats[key] = { keyword: token, count: 0, merchants: {}, amount: 0 };
+        }
+        stats[key].count++;
+        stats[key].merchants[normalizeMerchant(item.merchant)] = item.merchant;
+        stats[key].amount += item.remaining != null ? item.remaining : (item.amount || 0);
+      });
+    });
+
+    return Object.keys(stats)
+      .map(function (key) {
+        var s = stats[key];
+        return {
+          keyword: s.keyword,
+          count: s.count,
+          merchantCount: Object.keys(s.merchants).length,
+          amount: s.amount,
+          merchants: Object.keys(s.merchants).map(function (k) { return s.merchants[k]; })
+        };
+      })
+      .filter(function (c) { return c.count >= 2 || c.merchantCount >= 2; })
+      .sort(function (a, b) {
+        return b.count - a.count || b.merchantCount - a.merchantCount || b.amount - a.amount;
+      })
+      .slice(0, options.limit || 10);
+  }
+
+  function classifyMerchant(merchant, userRules, extraText, keywordRules) {
     var norm = normalizeMerchant(merchant);
     if (userRules && userRules[norm]) return userRules[norm];
+    var byKeyword = matchKeywordRules(merchant, keywordRules);
+    if (byKeyword) return byKeyword;
     if (isPersonTransfer(merchant)) return '기타';
     return matchRules(merchant, SPECIFIC_RULES)
       || matchRules(merchant, CATEGORY_RULES)
@@ -165,9 +269,11 @@
       || '미분류';
   }
 
-  function classifyTransaction(tx, userRules) {
+  function classifyTransaction(tx, userRules, keywordRules) {
     var norm = normalizeMerchant(tx.merchant);
     if (userRules && userRules[norm]) return userRules[norm];
+    var byKeyword = matchKeywordRules(tx.merchant, keywordRules);
+    if (byKeyword) return byKeyword;
     if (isPersonTransfer(tx.merchant)) return '기타';
     // 업종 열이 있으면 가맹점명보다 먼저 본다.
     var matched = matchRules(tx.merchant, SPECIFIC_RULES)
@@ -677,7 +783,7 @@
         kind: tx.kind || '',
         industry: tx.industry || '',
         classifyText: tx.classifyText || '',
-        category: tx.type === 'income' ? '수입' : classifyTransaction(tx, userRules),
+        category: tx.type === 'income' ? '수입' : classifyTransaction(tx, userRules, options.keywordRules),
         excluded: null,
         excludedByUser: false,
         excludedBySelfName: false,
@@ -1124,6 +1230,9 @@
     classifyMerchant: classifyMerchant,
     isPersonTransfer: isPersonTransfer,
     classifyTransaction: classifyTransaction,
+    tokenizeMerchantKeywords: tokenizeMerchantKeywords,
+    matchKeywordRules: matchKeywordRules,
+    keywordCandidates: keywordCandidates,
     isGenericMerchant: isGenericMerchant,
     decodeTextBuffer: decodeTextBuffer,
     parseCSV: parseCSV,
