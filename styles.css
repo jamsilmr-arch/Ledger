@@ -19,15 +19,28 @@ body {
   min-height: 100dvh;
 }
 .app-header {
-  display: flex; align-items: baseline; gap: 9px;
-  padding: 20px 20px 6px;
+  display: flex; align-items: center; gap: 9px;
+  padding: 16px 16px 6px;
 }
 .logo {
   font-family: "Edwardian Script ITC", "Pinyon Script", cursive;
   color: var(--red); font-size: 32px; font-weight: 700; line-height: 1;
 }
 .app-title { font-size: 19px; font-weight: 800; letter-spacing: -0.02em; }
-.header-note { margin-left: auto; color: var(--muted); font-size: 12px; }
+.header-actions { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+.settings-btn {
+  min-height: 42px; padding: 10px 14px; border-radius: 99px;
+  background: var(--card2); border: 1px solid var(--line);
+  color: var(--text); font-size: 13px; font-weight: 700; cursor: pointer;
+  white-space: nowrap;
+}
+.settings-btn:active { background: #262626; }
+.settings-panel {
+  background: var(--card); border: 1px solid var(--line);
+  border-radius: 18px; padding: 18px; margin: 10px 16px 4px;
+}
+.settings-panel h2 { font-size: 15px; font-weight: 800; margin-bottom: 14px; }
+.settings-actions { display: grid; grid-template-columns: 1fr 2fr; gap: 8px; margin-top: 4px; }
 .view { padding: 10px 16px 104px; }
 .card {
   background: var(--card); border: 1px solid var(--line);
@@ -126,11 +139,8 @@ input[type="number"], input[type="text"], select.field {
   color-scheme: dark; margin-bottom: 10px;
 }
 label.field-label { display: block; color: var(--muted); font-size: 13px; font-weight: 700; margin-bottom: 7px; }
-details.budget-card summary {
   font-size: 14px; font-weight: 700; color: var(--muted); cursor: pointer; list-style: none;
 }
-details.budget-card summary::-webkit-details-marker { display: none; }
-details.budget-card[open] summary { margin-bottom: 12px; color: var(--text); }
 
 .notice {
   background: #2a1a00; border: 1px solid #5a4300; color: #ffd27a;

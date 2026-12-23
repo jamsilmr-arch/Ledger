@@ -155,31 +155,11 @@
       '<section class="card"><h2>카테고리별 지출</h2>' +
       '<p class="section-note">어디에 썼는지 자동으로 나눈 결과입니다.</p>' +
       categoryHtml + '</section>' +
-      fixedHtml +
-      '<details class="card budget-card"><summary>월급·예산 설정</summary>' +
-      '<label class="field-label" for="salary-input">월급 (한 번 입력하면 매달 수입에 자동 반영)</label>' +
-      '<input type="number" id="salary-input" inputmode="numeric" placeholder="예: 2500000" value="' + (state.salary || '') + '">' +
-      '<label class="field-label" for="self-name-input">본인 이름 (본인 이름으로 들어온 입금은 수입에서 자동으로 빠집니다)</label>' +
-      '<input type="text" id="self-name-input" autocomplete="name" placeholder="예: 홍길동" value="' + esc(state.selfName || '') + '">' +
-      '<label class="field-label" for="budget-input">월 총예산</label>' +
-      '<input type="number" id="budget-input" inputmode="numeric" placeholder="예: 1500000" value="' + (state.budget || '') + '">' +
-      '<button class="btn secondary" id="settings-save">저장</button></details>';
+      fixedHtml;
   }
 
   function bindHome() {
     bindMonthStepper();
-    var btn = document.getElementById('settings-save');
-    if (btn) {
-      btn.addEventListener('click', function () {
-        var budget = parseInt(document.getElementById('budget-input').value, 10);
-        var salary = parseInt(document.getElementById('salary-input').value, 10);
-        state.budget = isNaN(budget) || budget < 0 ? 0 : budget;
-        state.salary = isNaN(salary) || salary < 0 ? 0 : salary;
-        state.selfName = document.getElementById('self-name-input').value.trim();
-        save();
-        render();
-      });
-    }
   }
 
   // ---------- 거래 ----------
@@ -222,7 +202,7 @@
       return '<button class="chip' + (txFilter === f[0] ? ' active' : '') + '" data-filter="' + f[0] + '">' + f[1] + '</button>';
     }).join('') + '</div>';
 
-    var groups = unclassifiedGroups(items);
+    var groups = (txFilter === 'all' || txFilter === 'unclassified') ? unclassifiedGroups(items) : [];
     var groupHtml = '';
     if (groups.length > 0) {
       groupHtml = '<section class="card"><h2>미분류 가맹점 ' + groups.length + '곳</h2>' +
@@ -319,7 +299,7 @@
       '<section class="card"><h2>파일 받는 방법</h2><div class="sub guide">' +
       '계좌: 주거래 은행 PC 인터넷뱅킹 → 조회 → 거래내역조회 → 엑셀 저장<br>' +
       '카드: 카드사 홈페이지 → 이용내역 → 엑셀 저장<br>' +
-      '월급 계좌가 따로 있으면 그 파일을 같이 넣어도 되고, 귀찮으면 홈에서 월급만 설정하면 됩니다.<br>' +
+      '월급 계좌가 따로 있으면 그 파일을 같이 넣어도 되고, 귀찮으면 헤더의 월급·예산에서 월급만 설정하면 됩니다.<br>' +
       '모바일 앱은 PDF만 주는 경우가 많아 PC를 권장합니다.<br>' +
       'PDF 증명서가 아니라 엑셀/CSV 파일이어야 합니다.</div></section>' +
       '<button class="text-btn danger" id="reset-button">전체 초기화</button>';
@@ -461,6 +441,35 @@
     });
   }
 
+  var settingsPanel = document.getElementById('settings-panel');
+  var settingsToggle = document.getElementById('settings-toggle');
+  function closeSettings() {
+    settingsPanel.hidden = true;
+    settingsToggle.setAttribute('aria-expanded', 'false');
+  }
+  settingsToggle.addEventListener('click', function () {
+    if (settingsPanel.hidden) {
+      document.getElementById('salary-input').value = state.salary || '';
+      document.getElementById('self-name-input').value = state.selfName || '';
+      document.getElementById('budget-input').value = state.budget || '';
+      settingsPanel.hidden = false;
+      settingsToggle.setAttribute('aria-expanded', 'true');
+    } else {
+      closeSettings();
+    }
+  });
+  document.getElementById('settings-close').addEventListener('click', closeSettings);
+  document.getElementById('settings-save').addEventListener('click', function () {
+    var budget = parseInt(document.getElementById('budget-input').value, 10);
+    var salary = parseInt(document.getElementById('salary-input').value, 10);
+    state.budget = isNaN(budget) || budget < 0 ? 0 : budget;
+    state.salary = isNaN(salary) || salary < 0 ? 0 : salary;
+    state.selfName = document.getElementById('self-name-input').value.trim();
+    save();
+    closeSettings();
+    render();
+  });
+
   document.querySelectorAll('.nav-btn').forEach(function (btn) {
     btn.addEventListener('click', function () {
       currentTab = btn.dataset.tab;
@@ -469,7 +478,7 @@
   });
 
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('sw.js?v=8').catch(function () { /* 오프라인 캐시는 선택 기능 */ });
+    navigator.serviceWorker.register('sw.js?v=9').catch(function () { /* 오프라인 캐시는 선택 기능 */ });
   }
 
   render();

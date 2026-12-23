@@ -8,14 +8,31 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon.svg">
-<link rel="stylesheet" href="styles.css?v=8">
+<link rel="stylesheet" href="styles.css?v=9">
 </head>
 <body>
 <header class="app-header">
   <div class="logo">JHP</div>
   <div class="app-title">가계부</div>
-  <div class="header-note"><span class="app-version">v8</span></div>
+  <div class="header-actions">
+    <button type="button" class="settings-btn" id="settings-toggle" aria-expanded="false" aria-controls="settings-panel">월급·예산</button>
+    <span class="app-version">v9</span>
+  </div>
 </header>
+
+<section class="settings-panel" id="settings-panel" hidden>
+  <h2>월급·예산 설정</h2>
+  <label class="field-label" for="salary-input">월급 (한 번 입력하면 매달 수입에 자동 반영)</label>
+  <input type="number" id="salary-input" inputmode="numeric" placeholder="예: 2500000">
+  <label class="field-label" for="self-name-input">본인 이름 (본인 이름으로 들어온 입금은 수입에서 자동으로 빠집니다)</label>
+  <input type="text" id="self-name-input" autocomplete="name" placeholder="예: 홍길동">
+  <label class="field-label" for="budget-input">월 총예산</label>
+  <input type="number" id="budget-input" inputmode="numeric" placeholder="예: 1500000">
+  <div class="settings-actions">
+    <button type="button" class="btn secondary" id="settings-close">닫기</button>
+    <button type="button" class="btn" id="settings-save">저장</button>
+  </div>
+</section>
 
 <main id="view" class="view"></main>
 
@@ -26,7 +43,7 @@
 </nav>
 
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-<script src="core.js?v=8"></script>
-<script src="app.js?v=8"></script>
+<script src="core.js?v=9"></script>
+<script src="app.js?v=9"></script>
 </body>
 </html>
