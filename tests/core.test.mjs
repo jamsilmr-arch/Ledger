@@ -526,3 +526,118 @@ test('KB 계좌+카드 합본: 계좌 generic 중복은 제외되고 카드 가�
   assert.equal(summary.categories[0].name, '카페');
   assert.equal(summary.categories[0].amount, 12500);
 });
+
+test('카테고리 집계에 결제 횟수가 포함된다', () => {
+  const items = core.analyze(tx([
+    { source: 'card', date: '2026-12-02', merchant: '스타벅스', type: 'expense', amount: 6000 },
+    { source: 'card', date: '2026-12-09', merchant: '스타벅스', type: 'expense', amount: 4000 },
+    { source: 'card', date: '2026-12-10', merchant: '쿠팡', type: 'expense', amount: 30000 }
+  ]));
+  const summary = core.summarizeMonth(items, '2026-12');
+  const cafe = summary.categories.find((c) => c.name === '카페');
+  assert.equal(cafe.amount, 10000);
+  assert.equal(cafe.count, 2);
+  assert.equal(summary.expenseCount, 3);
+});
+
+test('전월 대비 증감: 금액·비율과 카테고리별 증감, 사라진 카테고리 포함', () => {
+  const items = core.analyze(tx([
+    { source: 'card', date: '2026-11-05', merchant: '스타벅스', type: 'expense', amount: 10000 },
+    { source: 'card', date: '2026-11-06', merchant: '쿠팡', type: 'expense', amount: 20000 },
+    { source: 'card', date: '2026-12-05', merchant: '스타벅스', type: 'expense', amount: 15000 },
+    { source: 'card', date: '2026-12-07', merchant: '스타벅스', type: 'expense', amount: 5000 }
+  ]));
+  const cmp = core.compareMonths(items, '2026-12');
+  assert.equal(cmp.prevMonth, '2026-11');
+  assert.equal(cmp.expenseDiff, -10000);
+  assert.equal(cmp.expenseDiffRatio, -1 / 3);
+  const cafe = cmp.categories.find((c) => c.name === '카페');
+  assert.equal(cafe.diff, 10000);
+  assert.equal(cafe.diffRatio, 1);
+  assert.equal(cafe.count, 2);
+  assert.equal(cafe.prevCount, 1);
+  const shopping = cmp.categories.find((c) => c.name === '쇼핑');
+  assert.equal(shopping.amount, 0);
+  assert.equal(shopping.diff, -20000);
+  assert.equal(shopping.diffRatio, -1);
+});
+
+test('전월 지출이 없으면 증감 비율은 null이다', () => {
+  const items = core.analyze(tx([
+    { source: 'card', date: '2026-12-05', merchant: '스타벅스', type: 'expense', amount: 6000 }
+  ]));
+  const cmp = core.compareMonths(items, '2026-12');
+  assert.equal(cmp.expenseDiff, 6000);
+  assert.equal(cmp.expenseDiffRatio, null);
+  assert.equal(cmp.categories[0].diffRatio, null);
+});
+
+test('월별 추이는 최근 6개월을 오래된 순으로, 연도 경계를 넘어 계산한다', () => {
+  const items = core.analyze(tx([
+    { source: 'bank', date: '2026-11-25', merchant: '급여', type: 'income', amount: 1000000 },
+    { source: 'card', date: '2026-12-05', merchant: '쿠팡', type: 'expense', amount: 50000 },
+    { source: 'card', date: '2027-01-05', merchant: '쿠팡', type: 'expense', amount: 30000 }
+  ]));
+  const trend = core.monthlyTrend(items, '2027-01', 6, { salary: 2000000 });
+  assert.equal(trend.length, 6);
+  assert.equal(trend[0].month, '2026-08');
+  assert.equal(trend[5].month, '2027-01');
+  assert.equal(trend[3].month, '2026-11');
+  assert.equal(trend[3].income, 3000000); // 설정 월급 + 급여 입금
+  assert.equal(trend[4].expense, 50000);
+  assert.equal(trend[5].balance, 2000000 - 30000);
+});
+
+test('하루 평균 지출: 이번 달은 지난 일수, 지난 달은 전체 일수로 나눈다', () => {
+  const current = core.dailyAverageExpense(230000, '2026-12', '2026-12-23');
+  assert.equal(current.days, 23);
+  assert.equal(current.average, 10000);
+  const past = core.dailyAverageExpense(310000, '2026-10', '2026-12-23');
+  assert.equal(past.days, 31);
+  assert.equal(past.average, 10000);
+  const feb = core.dailyAverageExpense(280000, '2027-02', '2027-03-01');
+  assert.equal(feb.totalDays, 28);
+  assert.equal(feb.average, 10000);
+  const future = core.dailyAverageExpense(10000, '2027-05', '2026-12-23');
+  assert.equal(future.average, 0);
+});
+
+test('예산 진행률: 남은 예산·초과 판정, 미설정이면 null', () => {
+  const ok = core.budgetProgress(750000, 1000000);
+  assert.equal(ok.remaining, 250000);
+  assert.equal(ok.ratio, 0.75);
+  assert.equal(ok.over, false);
+  const over = core.budgetProgress(1200000, 1000000);
+  assert.equal(over.remaining, -200000);
+  assert.equal(over.over, true);
+  assert.equal(core.budgetProgress(10000, 0), null);
+});
+
+test('고정비 요약: 반복 가맹점 월 평균 합계', () => {
+  const items = core.analyze(tx([
+    { source: 'bank', date: '2026-11-05', merchant: '월세', type: 'expense', amount: 550000 },
+    { source: 'bank', date: '2026-12-05', merchant: '월세', type: 'expense', amount: 550000 },
+    { source: 'card', date: '2026-11-10', merchant: '넷플릭스', type: 'expense', amount: 13500 },
+    { source: 'card', date: '2026-12-10', merchant: '넷플릭스', type: 'expense', amount: 13500 },
+    { source: 'card', date: '2026-12-11', merchant: '쿠팡', type: 'expense', amount: 99000 }
+  ]));
+  const fixed = core.fixedCostSummary(items);
+  assert.equal(fixed.count, 2);
+  assert.equal(fixed.totalMonthly, 563500);
+});
+
+test('가맹점 검색은 공백·대소문자를 무시한 부분 일치다', () => {
+  assert.equal(core.matchesMerchantSearch('스타벅스 잠실점', '스타 벅스'), true);
+  assert.equal(core.matchesMerchantSearch('GS25 잠실본동점', 'gs25'), true);
+  assert.equal(core.matchesMerchantSearch('쿠팡', '배민'), false);
+  assert.equal(core.matchesMerchantSearch('쿠팡', ''), true);
+});
+
+test('월별 추이에서 거래 없는 달은 설정 월급이 있어도 수입 0으로 표시한다', () => {
+  const items = core.analyze(tx([
+    { source: 'card', date: '2026-12-05', merchant: '쿠팡', type: 'expense', amount: 50000 }
+  ]));
+  const trend = core.monthlyTrend(items, '2026-12', 6, { salary: 2000000 });
+  assert.equal(trend[0].income, 0);
+  assert.equal(trend[5].income, 2000000);
+});

@@ -14,6 +14,13 @@
 
   var CATEGORIES = ['식비', '카페', '교통', '쇼핑', '주거·통신', '구독', '의료', '여가', '기타', '미분류'];
 
+  // 카테고리 색상 (뱅크샐러드식 색상 도트/바). 검은 배경에서 구분되는 색만 쓴다.
+  var CATEGORY_COLORS = {
+    '식비': '#ff7847', '카페': '#c98a4b', '교통': '#4da3ff', '쇼핑': '#ff4d8d',
+    '주거·통신': '#8b7bff', '구독': '#e50914', '의료': '#2ecc71', '여가': '#ffb020',
+    '기타': '#9e9e9e', '미분류': '#5c5c5c', '수입': '#2ecc71'
+  };
+
   var INDUSTRY_RULES = [
     ['카페', ['커피전문점', '커피', '카페', '제과점', '베이커리']],
     ['식비', ['음식점', '한식', '중식', '일식', '양식', '분식', '패스트푸드', '치킨', '피자', '편의점', '슈퍼마켓', '식료품', '주점', '호프', '고기', '횟집', '국수', '냉면', '돈까스', '족발', '보쌈']],
@@ -104,12 +111,15 @@
 
   function monthOf(dateStr) { return String(dateStr || '').slice(0, 7); }
 
-  function prevMonth(month) {
+  function shiftMonth(month, delta) {
     var y = parseInt(month.slice(0, 4), 10);
-    var m = parseInt(month.slice(5, 7), 10) - 1;
-    if (m === 0) { y -= 1; m = 12; }
+    var m = parseInt(month.slice(5, 7), 10) + (delta || 0);
+    while (m < 1) { y -= 1; m += 12; }
+    while (m > 12) { y += 1; m -= 12; }
     return y + '-' + pad2(m);
   }
+
+  function prevMonth(month) { return shiftMonth(month, -1); }
 
   function matchRules(text, rules) {
     var norm = normalizeMerchant(text);
@@ -835,6 +845,7 @@
     var salary = Math.max(0, Math.round(options.salary || 0));
     var income = salary, expense = 0, expenseCount = 0, incomeCount = 0;
     var byCategory = {};
+    var countByCategory = {};
     items.forEach(function (item) {
       if (item.excluded || item.month !== month) return;
       if (item.type === 'income') {
@@ -844,11 +855,17 @@
         expense += item.remaining;
         expenseCount++;
         byCategory[item.category] = (byCategory[item.category] || 0) + item.remaining;
+        countByCategory[item.category] = (countByCategory[item.category] || 0) + 1;
       }
     });
     var categories = Object.keys(byCategory)
       .map(function (name) {
-        return { name: name, amount: byCategory[name], ratio: expense > 0 ? byCategory[name] / expense : 0 };
+        return {
+          name: name,
+          amount: byCategory[name],
+          count: countByCategory[name] || 0,
+          ratio: expense > 0 ? byCategory[name] / expense : 0
+        };
       })
       .sort(function (a, b) { return b.amount - a.amount; });
     return {
@@ -896,6 +913,111 @@
       })
       .filter(function (g) { return g.monthCount >= 2 && g.similar; })
       .sort(function (a, b) { return b.average - a.average; });
+  }
+
+
+  // 전월 대비 비교: 지출 증감(금액·비율)과 카테고리별 증감을 한 번에 계산한다.
+  // 전월 지출이 0이면 비율은 null (화면에서 '전월 데이터 없음'으로 표시).
+  function compareMonths(items, month, options) {
+    var current = summarizeMonth(items, month, options);
+    var previous = summarizeMonth(items, prevMonth(month), options);
+    var prevByName = {};
+    previous.categories.forEach(function (c) { prevByName[c.name] = c; });
+    var seen = {};
+    var categories = current.categories.map(function (c) {
+      seen[c.name] = true;
+      var prev = prevByName[c.name];
+      var prevAmount = prev ? prev.amount : 0;
+      return {
+        name: c.name, amount: c.amount, count: c.count, ratio: c.ratio,
+        prevAmount: prevAmount, prevCount: prev ? prev.count : 0,
+        diff: c.amount - prevAmount,
+        diffRatio: prevAmount > 0 ? (c.amount - prevAmount) / prevAmount : null
+      };
+    });
+    // 이번 달에 0원이 된 카테고리도 증감 표시를 위해 뒤에 붙인다.
+    previous.categories.forEach(function (c) {
+      if (seen[c.name]) return;
+      categories.push({
+        name: c.name, amount: 0, count: 0, ratio: 0,
+        prevAmount: c.amount, prevCount: c.count,
+        diff: -c.amount, diffRatio: c.amount > 0 ? -1 : null
+      });
+    });
+    return {
+      month: month,
+      prevMonth: previous.month,
+      current: current,
+      previous: previous,
+      expenseDiff: current.expense - previous.expense,
+      expenseDiffRatio: previous.expense > 0
+        ? (current.expense - previous.expense) / previous.expense : null,
+      incomeDiff: current.income - previous.income,
+      categories: categories
+    };
+  }
+
+  // 최근 N개월 수입·지출 추이 (오래된 달 -> 최근 달 순).
+  function monthlyTrend(items, endMonth, count, options) {
+    var n = Math.max(1, Math.min(24, count || 6));
+    var trend = [];
+    for (var i = n - 1; i >= 0; i--) {
+      var month = shiftMonth(endMonth, -i);
+      var summary = summarizeMonth(items, month, options);
+      // 거래가 전혀 없는 달은 설정 월급만으로 수입 막대가 뜨지 않게 0으로 둔다.
+      var hasData = items.some(function (i) { return !i.excluded && i.month === month; });
+      trend.push({
+        month: month, income: hasData ? summary.income : 0, expense: summary.expense,
+        balance: summary.balance, expenseCount: summary.expenseCount
+      });
+    }
+    return trend;
+  }
+
+  function daysInMonth(month) {
+    var y = parseInt(month.slice(0, 4), 10);
+    var m = parseInt(month.slice(5, 7), 10);
+    return new Date(Date.UTC(y, m, 0)).getUTCDate();
+  }
+
+  // 하루 평균 지출. 이번 달이면 오늘까지 지난 일수로, 지난 달이면 그 달 전체 일수로 나눈다.
+  // today는 'YYYY-MM-DD' (테스트 주입용). 미래 달이면 평균 0.
+  function dailyAverageExpense(expense, month, today) {
+    var totalDays = daysInMonth(month);
+    var days = totalDays;
+    if (today && monthOf(today) === month) {
+      days = Math.max(1, Math.min(totalDays, parseInt(today.slice(8, 10), 10) || 1));
+    } else if (today && month > monthOf(today)) {
+      days = 0;
+    }
+    return {
+      expense: expense, days: days, totalDays: totalDays,
+      average: days > 0 ? Math.round(expense / days) : 0
+    };
+  }
+
+  // 예산 진행률. 예산 미설정(0 이하)이면 null.
+  function budgetProgress(expense, budget) {
+    var b = Math.max(0, Math.round(budget || 0));
+    if (b <= 0) return null;
+    return {
+      budget: b, spent: expense, remaining: b - expense,
+      ratio: expense / b, over: expense > b
+    };
+  }
+
+  // 고정비·구독 요약: 후보 목록 + 월 평균 합계.
+  function fixedCostSummary(items) {
+    var candidates = fixedCostCandidates(items);
+    var total = candidates.reduce(function (sum, f) { return sum + f.average; }, 0);
+    return { candidates: candidates, count: candidates.length, totalMonthly: total };
+  }
+
+  // 가맹점 검색 일치 여부 (공백·대소문자 무시 부분 일치). 빈 검색어는 전부 일치.
+  function matchesMerchantSearch(merchant, query) {
+    var q = normalizeMerchant(query || '');
+    if (!q) return true;
+    return normalizeMerchant(merchant).indexOf(q) !== -1;
   }
 
   // 가져오기 전후 월별 지출 비교: 취소 소급으로 과거 달이 줄면 알림 문구 생성
@@ -961,12 +1083,14 @@
 
   return {
     CATEGORIES: CATEGORIES,
+    CATEGORY_COLORS: CATEGORY_COLORS,
     normalizeText: normalizeText,
     normalizeMerchant: normalizeMerchant,
     parseAmount: parseAmount,
     parseDate: parseDate,
     monthOf: monthOf,
     prevMonth: prevMonth,
+    shiftMonth: shiftMonth,
     classifyMerchant: classifyMerchant,
     classifyTransaction: classifyTransaction,
     isGenericMerchant: isGenericMerchant,
@@ -983,6 +1107,13 @@
     summarizeMonth: summarizeMonth,
     availableMonths: availableMonths,
     fixedCostCandidates: fixedCostCandidates,
+    compareMonths: compareMonths,
+    monthlyTrend: monthlyTrend,
+    daysInMonth: daysInMonth,
+    dailyAverageExpense: dailyAverageExpense,
+    budgetProgress: budgetProgress,
+    fixedCostSummary: fixedCostSummary,
+    matchesMerchantSearch: matchesMerchantSearch,
     monthlyChangeNotices: monthlyChangeNotices,
     sampleTransactions: sampleTransactions
   };

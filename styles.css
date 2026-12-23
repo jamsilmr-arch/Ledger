@@ -139,8 +139,6 @@ input[type="number"], input[type="text"], select.field {
   color-scheme: dark; margin-bottom: 10px;
 }
 label.field-label { display: block; color: var(--muted); font-size: 13px; font-weight: 700; margin-bottom: 7px; }
-  font-size: 14px; font-weight: 700; color: var(--muted); cursor: pointer; list-style: none;
-}
 
 .notice {
   background: #2a1a00; border: 1px solid #5a4300; color: #ffd27a;
@@ -171,3 +169,84 @@ label.field-label { display: block; color: var(--muted); font-size: 13px; font-w
 .toggle-btn.on { color: var(--amber); border-color: #5a4300; }
 
 .app-version { color: var(--red, #e50914); font-weight: 700; }
+
+/* ---- v10: 뱅크샐러드식 분석 UI ---- */
+.card { border-radius: 20px; }
+.diff { font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.diff.up { color: var(--red); }
+.diff.down { color: var(--green); }
+.diff.flat { color: var(--muted); font-weight: 600; }
+
+.budget-block { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+.budget-head {
+  display: flex; justify-content: space-between; gap: 12px;
+  font-size: 13px; color: var(--muted); margin-bottom: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.budget-head .pos, .budget-head .neg { font-weight: 800; white-space: nowrap; }
+.budget-track { height: 9px; }
+.bar-fill.over { background: linear-gradient(90deg, var(--red), #ff6b72); }
+
+.cat-dot {
+  display: inline-block; flex: 0 0 auto;
+  width: 9px; height: 9px; border-radius: 50%;
+}
+.cat-name { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
+.cat-count { color: var(--muted); font-size: 12px; font-weight: 600; }
+.cat-diff { color: var(--muted); font-size: 12px; margin-top: 5px; padding-left: 16px; }
+.bar-head .amt { font-weight: 700; color: var(--text); }
+
+.fixed-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.legend-dot {
+  display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+  margin: 0 4px 0 2px; vertical-align: 0;
+}
+.legend-dot.income { background: var(--green); }
+.legend-dot.expense { background: var(--red); }
+.trend {
+  display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px;
+  align-items: end;
+}
+.trend-col {
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  background: none; border: none; border-radius: 12px;
+  padding: 8px 2px 6px; cursor: pointer; color: var(--muted);
+  font-family: inherit; min-width: 0;
+}
+.trend-col.active { background: var(--card2); color: var(--text); }
+.trend-bars {
+  display: flex; align-items: flex-end; gap: 3px;
+  height: 96px; width: 100%; justify-content: center;
+}
+.trend-bar { width: 11px; border-radius: 5px 5px 2px 2px; min-height: 3px; }
+.trend-bar.income { background: var(--green); opacity: .85; }
+.trend-bar.expense { background: var(--red); }
+.trend-label { font-size: 12px; font-weight: 800; }
+.trend-value {
+  font-size: 10px; font-variant-numeric: tabular-nums;
+  white-space: nowrap; overflow: hidden; max-width: 100%;
+}
+
+.search-row { position: relative; margin-bottom: 12px; }
+.search-input {
+  width: 100%; background: var(--card); color: var(--text);
+  border: 1px solid var(--line); border-radius: 14px;
+  padding: 13px 42px 13px 15px; font-size: 15px; color-scheme: dark;
+  -webkit-appearance: none; appearance: none;
+}
+.search-input:focus { outline: none; border-color: var(--red-dim); }
+.search-clear {
+  position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+  width: 34px; height: 34px; border-radius: 50%;
+  background: var(--card2); border: 1px solid var(--line);
+  color: var(--muted); font-size: 13px; cursor: pointer;
+}
+.search-clear.hidden { display: none; }
+
+.date-header {
+  color: var(--muted); font-size: 12px; font-weight: 800;
+  padding: 16px 2px 2px; letter-spacing: .01em;
+}
+.card .date-header:first-of-type { padding-top: 12px; }
+.tx-row .cat-dot, .group-row .cat-dot { align-self: center; }
