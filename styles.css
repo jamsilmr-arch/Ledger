@@ -159,3 +159,5 @@ details.budget-card[open] summary { margin-bottom: 12px; color: var(--text); }
   color: var(--muted); font-size: 12px; font-weight: 700; cursor: pointer;
 }
 .toggle-btn.on { color: var(--amber); border-color: #5a4300; }
+
+.app-version { color: var(--red, #e50914); font-weight: 700; }
